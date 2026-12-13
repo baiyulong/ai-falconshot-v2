@@ -21,11 +21,11 @@
   <Identity
     Name="YulongBai.AIFalconshot"
     Publisher="CN=03C109DF-1B68-41E5-889F-EB9EFC65B5E5"
-    Version="1.0.0.0"
+    Version="1.1.0.0"
     ProcessorArchitecture="x64" />
 
   <Properties>
-    <DisplayName>Falconshot</DisplayName>
+    <DisplayName>AI Falconshot</DisplayName>
     <PublisherDisplayName>Yulong Bai</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -42,7 +42,7 @@
   <Applications>
     <Application Id="Falconshot" Executable="falconshot.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
-        DisplayName="Falconshot"
+        DisplayName="AI Falconshot"
         Description="截图、标注、贴图"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
