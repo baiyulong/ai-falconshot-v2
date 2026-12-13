@@ -2239,6 +2239,43 @@ impl Config {
         find_value(&doc, &parts)?.as_bool()
     }
 
+    /// 这一枚键在档里存的是不是一枚**数**（整数或浮点）。页上的步进控件认它，判的同样是
+    /// 档里存着的类型而不是 `flat()` 渲染出来的串 —— 与 [`Self::get_bool`] 头顶那封信同一枚
+    /// 理由：按内容猜，`annotation.delay = "200"` 那一族迟早把一枚文本键画成步进器。
+    pub fn is_numeric(&self, key: &str) -> bool {
+        let parts: Vec<&str> = key.split('.').collect();
+        let doc = match self.to_document() {
+            Ok(d) => d,
+            Err(_) => return false,
+        };
+        match find_value(&doc, &parts) {
+            Some(v) => v.is_integer() || v.is_float(),
+            None => false,
+        }
+    }
+
+    /// 一枚键的**闭集候选值**；`None` = 这一枚键不是闭集，页上不要画下拉。
+    ///
+    /// 名单住在这里 —— 就是 [`Self::set_str`] 那几道闸收下时的同一批（`TRAY_ACTIONS` /
+    /// `THEME_IDS` / `ALPHA_BG_IDS` / [`TOOLBAR_PLACEMENTS`] / `hot_corner` 那一张 /
+    /// `crate::geometry::Unit` 的两枚）。候选与闸分家，就是「页上选得出来、闸却拒了」
+    /// 那一族坏；这一枚函数是候选唯一的门面，页上与桥都不抄第二份（#281）。
+    pub fn value_options(key: &str) -> Option<Vec<String>> {
+        let parts: Vec<&str> = key.split('.').collect();
+        let list: &[&str] = match parts.as_slice() {
+            ["tray", _] => TRAY_ACTIONS,
+            ["hot_corner", "corners", _] => HOT_CORNER_ACTIONS,
+            ["pin", "alpha_bg"] => ALPHA_BG_IDS,
+            ["appearance", "toolbar_placement"] => TOOLBAR_PLACEMENTS,
+            ["appearance", "theme"] => THEME_IDS,
+            ["capture", "size_unit"] => {
+                return Some(Unit::ALL.iter().map(|u| u.label().to_string()).collect())
+            }
+            _ => return None,
+        };
+        Some(list.iter().map(|s| s.to_string()).collect())
+    }
+
     /// Write a dotted setting from the string a settings widget produced. The
     /// stored type decides how the text is parsed, so a bool never becomes the
     /// string `"true"`.
@@ -4598,13 +4635,16 @@ magnifier_zoom = 12
         let (mut c, warnings) = Config::parse_import(
             r#"
 [hotkey]
-actions = { capture = "CTRL+SHIFT+A", solo = "shift+ctrl+a", pin_edit = "f1" }
+actions = { capture = "CTRL+SHIFT+A", solo = "shift+ctrl+a", pin_edit = "a" }
 "#,
         )
         .unwrap();
         assert_eq!(c.hotkey.actions["capture"], "ctrl+shift+a");
         assert_eq!(c.hotkey.actions["solo"], "ctrl+shift+a");
-        // Bare `f1` cannot be registered globally, so it is dropped rather than kept.
+        // A bare letter (`a`) cannot be registered globally — it would eat the
+        // user's typing everywhere — so it is dropped rather than kept. (P219:
+        // bare F1-F12 became bindable, so the example key here moved from `f1`
+        // to `a`; the rule this row pins did not change.)
         assert_eq!(c.hotkey.actions["pin_edit"], "");
         assert!(
             warnings

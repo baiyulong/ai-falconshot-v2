@@ -422,7 +422,7 @@ impl Pump {
     /// that pressed a key the shell rejected would otherwise read back a product
     /// reaction as proof the rejected registration worked.
     pub fn press(&self, id: u32) -> bool {
-        if !win::is_registered(id) {
+        if !win::is_registered(id) || win::is_suspended() {
             return false;
         }
         win::post_wparam(
@@ -439,6 +439,18 @@ impl Pump {
     pub fn set_tip(&self, text: &str) -> bool {
         win::set_pending_tip(text);
         win::post(self.hwnd, win::WM_APP_TIP)
+    }
+
+    /// P219（阶段 2）：设置窗的快捷键捕获把键盘借走的**前半手** —— 全局键全数注销，用户按
+    /// 任何组合（含本进程已绑的那些）都以普通按键到达设置窗。投出去就算数：真正的注销发生在
+    /// 泵线程的 wndproc 里，与 [`Self::set_tip`] 同一条路。
+    pub fn suspend(&self) -> bool {
+        win::post_suspend(self.hwnd)
+    }
+
+    /// 后半手：捕获结束（落定、取消、焦点丢了）把键按注册时的形状原样还回来。
+    pub fn resume(&self) -> bool {
+        win::post_resume(self.hwnd)
     }
 
     /// §5.18.2：把"这一次点击要开托盘菜单"投给泵线程。与 [`Self::set_tip`] 同一形 ——
@@ -549,6 +561,15 @@ impl Pump {
         false
     }
 
+    /// 非 Windows 那一臂没有全局键可借；与 `set_tip` 同形，只为让门侧调用点不必套 `#[cfg]`。
+    pub fn suspend(&self) -> bool {
+        false
+    }
+
+    pub fn resume(&self) -> bool {
+        false
+    }
+
     /// 没有广播可收的机器也就没有可替系统播的那一发；`Pump::start` 在这一臂上本来就返 `Err`，
     /// 所以这一格存在的理由只是让门侧的调用点不必再套一层 `#[cfg]`。
     pub fn notify_setting_change(&self, _name: &str) -> bool {
@@ -571,6 +592,13 @@ mod win {
     /// What this pump registered, so teardown unregisters exactly these ids rather
     /// than guessing at a range.
     static REGISTERED: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
+    /// P219（阶段 2）：每一枚**正注册着**的键连同它的 Win32 形状 `(id, modifiers, vk)`。
+    /// 捕获窗借走键盘的那几秒（挂起）之后，重注册要的就是这一对 —— 光有 id 认不回组合键。
+    /// 只在泵线程落笔（注册那一刻），wndproc 的挂起/恢复两臂读它。
+    static ACTIVE: Mutex<Vec<(u32, u32, u32)>> = Mutex::new(Vec::new());
+    /// 挂起状态：true = 全局键已全数注销，shell 这一刻不会投任何 `WM_HOTKEY` 过来。
+    /// 泵线程读写；`press`（替手）在 true 期间拒绝投递 —— 那几枚键此刻真的不在 shell 手里。
+    static SUSPENDED: Mutex<bool> = Mutex::new(false);
     /// The setup the caller staged, taken once by the thread that starts the pump.
     static STAGED: Mutex<Option<(Vec<Request>, Option<TraySpec>)>> = Mutex::new(None);
     static TRAY: Mutex<Option<Tray>> = Mutex::new(None);
@@ -598,6 +626,11 @@ mod win {
     /// `TrackPopupMenu` 对泵线程是模态的，一道门真去开那枚菜单就得等一只手，而这一桌面从 P48
     /// 起的每一批读数都是 LockApp 在前的会话（§9.1 各格），等不来。
     pub const WM_APP_MENU_PICK: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 4;
+    /// P219（阶段 2）：捕获窗借走键盘的**前半手**。别的线程投进来，泵线程把全局键全数注销
+    /// —— 已注册的组合在系统层就会被截走，焦点窗根本看不见，捕获只能空手。
+    pub const WM_APP_SUSPEND: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 5;
+    /// 后半手：捕获结束（落定、取消、焦点丢了）把键按 [`ACTIVE`] 记的那一对原样还回来。
+    pub const WM_APP_RESUME: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 6;
     /// shell 把托盘那四击投给本进程时用的那枚消息号。它现在是 `pub` 的，为的是替手能投的是
     /// **同一枚**消息而不是抄来的一份（[`Pump::notify_tray_click`]）。
     pub const TRAY_CALLBACK: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 1;
@@ -719,6 +752,23 @@ mod win {
             .lock()
             .map(|held| held.iter().any(|(at, _)| *at == id))
             .unwrap_or(false)
+    }
+
+    /// P219（阶段 2）：键盘此刻是否被捕获窗借走（挂起中）。`press` 在 true 期间拒绝投递，
+    /// 与「那枚键已注销」同一形状的诚实读数。
+    pub fn is_suspended() -> bool {
+        SUSPENDED.lock().map(|held| *held).unwrap_or(false)
+    }
+
+    /// P219（阶段 2）：把「全局键都让开」那一发投给泵线程。返回值只是「投出去了」——
+    /// 真正的注销发生在泵线程的 wndproc 里，与 [`super::Pump::set_tip`] 同一条路。
+    pub fn post_suspend(hwnd: u64) -> bool {
+        post(hwnd, WM_APP_SUSPEND)
+    }
+
+    /// 捕获结束的那一发：按 [`ACTIVE`] 记的形状原样重注册。
+    pub fn post_resume(hwnd: u64) -> bool {
+        post(hwnd, WM_APP_RESUME)
     }
 
     /// Whether this id is one the tray menu actually carries, read out of the same
@@ -922,6 +972,19 @@ mod win {
             if let Ok(mut held) = REGISTERED.lock() {
                 *held = registered.clone();
             }
+            // P219：ACTIVE 记的是 (id, 形状) 对 —— 挂起之后重注册要的就是这一对；账只在
+            // 注册成功的那一刻写一次，wndproc 的两臂与 teardown 读它。
+            if let Ok(mut held) = ACTIVE.lock() {
+                *held = staged
+                    .0
+                    .iter()
+                    .filter(|r| registered.iter().any(|(id, _)| *id == r.id))
+                    .map(|r| (r.id, r.binding.modifiers, r.binding.vk))
+                    .collect();
+            }
+            if let Ok(mut held) = SUSPENDED.lock() {
+                *held = false;
+            }
 
             let mut tray_shown = false;
             if let Some(spec) = staged.1 {
@@ -1053,6 +1116,35 @@ mod win {
             }
             m if m == WM_APP_TIP => {
                 apply_tip(hwnd);
+                LRESULT(0)
+            }
+            m if m == WM_APP_SUSPEND => {
+                // P219（阶段 2）：捕获窗把键盘借走的**前半手**。全数注销 —— shell 从这一刻起
+                // 不再投 WM_HOTKEY，用户按任何组合（含本进程已绑的那些）都以普通按键到达设置
+                // 窗。REGISTERED 原样留着：id ↔ 动作的账不被这几秒改写，重注册的对面是
+                // [`ACTIVE`] 里记的那一对。
+                use windows::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey;
+                let pairs = ACTIVE.lock().ok().map(|h| h.clone()).unwrap_or_default();
+                for (id, _, _) in &pairs {
+                    // SAFETY: 与 teardown 同一句 —— 本线程注册过的 id 对本线程的窗口。
+                    let _ = unsafe { UnregisterHotKey(Some(hwnd), *id as i32) };
+                }
+                if let Ok(mut held) = SUSPENDED.lock() {
+                    *held = true;
+                }
+                LRESULT(0)
+            }
+            m if m == WM_APP_RESUME => {
+                // 后半手：按 [`ACTIVE`] 记的形状原样重注册。失败的那一枚（这几秒里机器把同一
+                // 组合抢了去的极小窗口）不补第二次 —— 下一趟设置变更本就整体重排。
+                use windows::Win32::UI::Input::KeyboardAndMouse::HOT_KEY_MODIFIERS;
+                let pairs = ACTIVE.lock().ok().map(|h| h.clone()).unwrap_or_default();
+                for (id, modifiers, vk) in &pairs {
+                    let _ = super::register(hwnd, *id, HOT_KEY_MODIFIERS(*modifiers), *vk);
+                }
+                if let Ok(mut held) = SUSPENDED.lock() {
+                    *held = false;
+                }
                 LRESULT(0)
             }
             WM_CLOSE => {
@@ -1250,6 +1342,13 @@ mod win {
         if let Ok(mut held) = REGISTERED.lock() {
             held.clear();
         }
+        // P219：泵都拆了，挂起与否不再有意义，ACTIVE 的账也一并清 —— 下一趟 start 从零写。
+        if let Ok(mut held) = ACTIVE.lock() {
+            held.clear();
+        }
+        if let Ok(mut held) = SUSPENDED.lock() {
+            *held = false;
+        }
         if let Ok(mut held) = TRAY.lock() {
             if let Some(tray) = held.as_mut() {
                 if tray.shown {
@@ -1334,7 +1433,10 @@ mod tests {
         assert_eq!(bound("a"), Err(BindError::Unbindable("a".to_string())));
         assert_eq!(bound("ctrl+a").unwrap().vk, 0x41);
         assert_eq!(bound("f13").unwrap().vk, VK_F1 + 12);
-        assert_eq!(bound("f12"), Err(BindError::Unbindable("f12".to_string())));
+        // P219（用户拍板）：裸 F1-F12 也放行 —— F 键整族都能单独作全局键（代价写在
+        // `Spec::is_bindable` 头顶那封信）；裸字母依旧拒在壳前面。
+        assert_eq!(bound("f12").unwrap().vk, VK_F1 + 11);
+        assert_eq!(bound("f1").unwrap().vk, VK_F1);
         // `f25` never reaches this table over the wire: core's grammar stops it at
         // the door (`hotkeys.rs:261`), so the honest reading here is that the door
         // is closed *and* that the table would still refuse the same key if a
@@ -1491,6 +1593,10 @@ mod tests {
         assert_eq!(win::WM_APP_MENU, base + 3);
         assert_eq!(win::WM_APP_MENU_PICK, base + 4);
         assert_ne!(win::WM_APP_MENU_PICK, win::WM_APP_MENU);
+        // P219（阶段 2）：捕获借走/还回键盘的两发接着排，一枚号也不许重。
+        assert_eq!(win::WM_APP_SUSPEND, base + 5);
+        assert_eq!(win::WM_APP_RESUME, base + 6);
+        assert!(!win::is_suspended(), "没借走的泵不该报挂起");
     }
 
     /// 替手那一道闸的最便宜的一格：本档不建窗口、不挂托盘，所以 `TRAY` 那一格里是空的，

@@ -1,3 +1,10 @@
+// P219：产品会话不要终端窗。这一行缺着，Windows 就把 exe 当控制台程序：用户双击出来的
+// 是一扇黑窗、日志滚在其中，关掉它 = 杀掉进程（控制台是宿主，宿主死则子进程死）。
+// `windows` 子系统让外壳不再分配控制台 —— **只在 release**：量具十二道门靠 stdout/stderr
+// 交 PASS/FAIL，cargo test 经管道捕获不受子系统影响；但人在终端里裸跑门、想亲眼看到那一行
+// 时，GUI 子系统的 exe 不接终端 —— debug 保留控制台就是给这一眼留的。
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 //! AI Falconshot - the process that owns the pin windows.
 //!
 //! Twelve modes, because "does it work" has twelve different answers:

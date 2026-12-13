@@ -12,6 +12,7 @@
 #include <QtCore/QStringList>
 #include <QtCore/QTimer>
 #include <QtGui/QGuiApplication>
+#include <QtGui/QFontDatabase>
 #include <QtGui/QIcon>
 #include <QtGui/QPixmap>
 #include <QtGui/QScreen>
@@ -84,6 +85,20 @@ QString pinMessages()
 {
     QMutexLocker lock(&g_msgMutex);
     return g_messages.join(QLatin1Char('\n'));
+}
+
+QString pinFontFamilies()
+{
+    // 头顶 pin_shim.h 那封信：候选出自 QFontDatabase，分隔符 \u{1D} 与桥的 splitLine 同一枚。
+    QString out;
+    const QStringList families = QFontDatabase::families();
+    for (const QString &family : families) {
+        if (!out.isEmpty()) {
+            out.append(QChar(0x1D));
+        }
+        out.append(family);
+    }
+    return out;
 }
 
 // ---------------------------------------------------------------- pixels

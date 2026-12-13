@@ -65,10 +65,11 @@ Window {
     /// 页上那一块**此刻**画没画、块里那串字此刻写着什么、钮上那两个字此刻写着什么。三枚都是
     /// `readonly` 绑到本文件那三枚 id 上的**值**：腿里读的是它们，而不是 `win.guideBox` 那种
     /// 根本不存在于窗上的属性（P160 第一趟门就是这么红的：`win.guideBox.visible` 在 391 行抛
-    /// TypeError，后面四条写值的腿一条也没跑）。
+    /// TypeError，后面四条写值的腿一条也没跑）。P218 起「知道了」那枚钮换成 `SettingsButton`，
+    /// 钮上的字从实例那枚 `text` 别名读 —— 读到的仍是屏上同一串画出来的字。
     readonly property bool guideDrawn: guideBox.visible
     readonly property string guidePainted: guideWord.text
-    readonly property string ackWordDrawn: ackWord.text
+    readonly property string ackWordDrawn: guideBtn.text
 
     /// §5.21.1 第 2 与第 4 步在页脚的那两枚钮名：桥交回的两段原文（`updateWords()`）。空数组 =
     /// 这一页压根不是「关于与更新」，于是那一块连高度都没有。窗一处也不写这两枚字，也不数类号。
@@ -127,10 +128,11 @@ Window {
 
     /// 页脚那一块此刻画没画、那枚入口此刻画没画、两枚钮上此刻写着什么。与上面 `guideDrawn` 同一族：
     /// 门读的是绑到本文件那几枚 id 上的**值** —— 「桥里那一格递了两枚字」不等于「屏上有那枚钮」。
+    /// P218 起两枚钮是 `SettingsButton` 实例，字从实例的 `text` 别名读（同一串画出来的字）。
     readonly property bool updateBlockDrawn: updateRow.visible
     readonly property bool updateEntryDrawn: dlBtn.visible
-    readonly property string updateCheckPainted: checkWord.text
-    readonly property string updateEntryPainted: dlWord.text
+    readonly property string updateCheckPainted: checkBtn.text
+    readonly property string updateEntryPainted: dlBtn.text
 
     /// 选中那一行：它的行号、它管的那枚键。`pick` 是 -1 时输入框与那两枚按钮一律不动 ——
     /// 「没选中就按保存」这件事在屏幕上必须有对面，而它不是「写一枚不存在的键」。
@@ -227,6 +229,32 @@ Window {
     /// 同一理由，也只有一条腿的区别：那一格确认的是几枚**键**，这一格确认的是几枚**色**。
     readonly property bool hasPalIoRows: win.palIoRows.length > 0
 
+    // ── P219（阶段 2）：草稿编辑器按手型换形状 ──────────────────────────────────
+    //
+    // 选中那一行的手型串原文（桥交回的 token，`enum:png|jpg` 这样的形状）。没选中或行号
+    // 越界交回 "field"：那一格退回最普通的文本框，而不会把下拉画到不存在的行上。
+    readonly property string draftKind: win.pick >= 0 && win.pick < win.rowsKind.length
+        ? String(win.rowsKind[win.pick])
+        : "field"
+
+    /// 手型串的头：`field` / `enum` / `number` / `hotkey` / `font` / `path` / `on` / `off`。
+    readonly property string draftKindHead: win.draftKind.split(":")[0]
+
+    readonly property bool draftIsEnum: win.draftKindHead === "enum"
+    readonly property bool draftIsHotkey: win.draftKindHead === "hotkey"
+    readonly property bool draftIsFont: win.draftKindHead === "font"
+    readonly property bool draftIsNumber: win.draftKindHead === "number"
+    readonly property bool draftIsPath: win.draftKindHead === "path"
+
+    /// 枚举手型的候选串（token 里 `enum:` 后面那一段按 `|` 切开）—— 出自 core 的闸，
+    /// 页上不抄第二份名单（#281）。
+    readonly property var draftEnumOptions: win.draftIsEnum
+        ? win.draftKind.substring(5).split("|")
+        : []
+
+    /// 字体下拉的候选：窗出生那一刻问一次桥（QFontDatabase），空串那枚排最前 = 跟出厂族走。
+    property var fontOptions: []
+
     // §5.19.1 的那套餐具：两枚完整切换的（窗体、卡片、正文、强调），深色浅色各一套。绑的是
     // `Session.theme` 那枚**值**，notify 一到就重新求值 —— 与 `HintWindow.qml` 同一族（靠绑定，
     // 不靠 `main.qml` 里那几条造窗腿的次序，因为这扇窗是 `createObject` 造出来的）。
@@ -246,6 +274,11 @@ Window {
 
     // P216：悬停与提示条共用的那枚薄底 —— 选中态（`pick_fill`）之外再浅一档的第三态。
     readonly property color hover_fill: dark ? "#232935" : "#E8ECF3"
+
+    // P218：弱化字（冲突列里那几枚动作名）。本页此前在冲突列里直接读了 `win.faint_fill` 而
+    // 窗上根本没有这一枚 —— 绑定当场失败，那一格落回 Text 的出厂黑；深色页上是黑的画在黑底，
+    // 字整段消失。这一枚灰与 GroupWindow / HistoryWindow / CustomCaptureWindow 那三扇同一枚值。
+    readonly property color faint_fill: dark ? "#8B95A5" : "#5A6472"
 
     // §5.19.4 界面字体与字号。P149 起这一页是那两枚键**唯一**的读者，而「唯一读者」在四扇画着
     // 字的窗上恰恰是缺陷的另一面：另外三扇把 `font.pixelSize` 写死，改档不动那些像素。倍数、
@@ -272,8 +305,8 @@ Window {
         signal accepted()
 
         implicitWidth: 120
-        implicitHeight: 30
-        radius: 6
+        implicitHeight: 32
+        radius: 8
         color: !control.enabled ? control.skin.page_fill
              : editor.activeFocus ? control.skin.pick_fill
              : fieldHover.hovered ? control.skin.hover_fill
@@ -329,10 +362,391 @@ Window {
         }
     }
 
+    // P218：页上那二十来枚钮共用这一张皮。过去每一枚都是「Rectangle + Text + MouseArea」各抄
+    // 一份：半径 4/5/6、高 24/26/30、悬停有无各随缘，按下更是一律没有读数。主次两态（accent
+    // 实底 / 卡片描边）与悬停、按下、禁用三态收进一枚组件，与上面 `SettingsField` 同一口径。
+    // `text` 是别名：量具读的那几枚「钮上画的字」（`ackWordDrawn` / `updateCheckPainted` /
+    // `updateEntryPainted`）改从实例上这枚别名取，读到的仍是屏上同一串 —— 字的唯一作者仍在
+    // 桥那侧（#281）。`enabled` 用 Item 自带的那一枚：置假时子里的 MouseArea 一起失能。
+    component SettingsButton: Rectangle {
+        id: btn
+
+        required property var skin
+        required property var fontFace
+        property alias text: label.text
+
+        // true = 主行动作（accent 实底白字）；false = 次行（卡片底描边）。
+        property bool primary: false
+
+        // 矮一档的那一枚（冲突列里的「解绑」）：字与边距都收一点，跟在 12 px 的说明字旁不压行。
+        property bool compact: false
+
+        signal activated()
+
+        width: compact ? label.implicitWidth + 16 : label.implicitWidth + 28
+        height: compact ? 24 : 32
+        radius: compact ? 6 : 8
+        opacity: enabled ? 1 : 0.5
+        color: {
+            if (!enabled)
+                return skin.page_fill
+            if (primary) {
+                if (pressArea.pressed)
+                    return Qt.darker(skin.accent_fill, 1.12)
+                if (pressArea.containsMouse)
+                    return Qt.lighter(skin.accent_fill, 1.08)
+                return skin.accent_fill
+            }
+            if (pressArea.pressed)
+                return skin.pick_fill
+            if (pressArea.containsMouse)
+                return skin.hover_fill
+            return skin.card_fill
+        }
+        border.color: primary ? skin.accent_fill : skin.edge_fill
+        border.width: primary ? 0 : 1
+
+        Text {
+            id: label
+
+            anchors.centerIn: parent
+            color: btn.primary ? "#FFFFFF" : btn.skin.word_fill
+            font.pixelSize: btn.fontFace.px(btn.compact ? 12 : 13)
+            font.family: btn.fontFace.family
+        }
+
+        MouseArea {
+            id: pressArea
+
+            hoverEnabled: true
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: btn.activated()
+        }
+    }
+
+    // P219（阶段 2）：闭集枚举与字体共用的下拉。全自绘（Controls 的 ComboBox 在这台机器上
+    // 画的是系统原生皮，P217/P218 同一条结论）：`Popup` + `ListView`，项的悬停/选中都取
+    // 本窗已有的主题色。`draft` 不是组件自己的真值 —— 它绑着 `field.text` 那一枚草稿，
+    // 选一项交 `committed`，草稿怎么落盘仍是「保存」那一枚钮的事。
+    component SettingsCombo: Rectangle {
+        id: combo
+
+        required property var skin
+        required property var fontFace
+        property var options: []
+        property string draft: ""
+        // 空串那一项该显示的字（字体下拉的「（系统默认）」）；空 = 空串就画空串。
+        property string emptyLabel: ""
+        // true = 每一项用它自己的字体渲染预览样字（字体下拉）。
+        property bool previewFont: false
+
+        signal committed(string value)
+
+        width: 260
+        height: 32
+        radius: 8
+        color: listPopup.opened ? skin.pick_fill
+             : comboHover.hovered ? skin.hover_fill : skin.card_fill
+        border.color: listPopup.opened ? skin.accent_fill : skin.edge_fill
+        border.width: listPopup.opened ? 2 : 1
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left
+            anchors.leftMargin: 12
+            anchors.right: arrow.left
+            anchors.rightMargin: 8
+            text: combo.draft === "" && combo.emptyLabel !== ""
+                  ? combo.emptyLabel : combo.draft
+            color: combo.skin.word_fill
+            opacity: combo.draft === "" && combo.emptyLabel !== "" ? 0.55 : 1
+            font.pixelSize: combo.fontFace.px(13)
+            font.family: combo.fontFace.family
+            elide: Text.ElideRight
+        }
+
+        Text {
+            id: arrow
+
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.right: parent.right
+            anchors.rightMargin: 10
+            text: "▾"
+            color: combo.skin.word_fill
+            opacity: 0.6
+            font.pixelSize: combo.fontFace.px(11)
+            font.family: combo.fontFace.family
+        }
+
+        HoverHandler {
+            id: comboHover
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: listPopup.open()
+        }
+
+        Popup {
+            id: listPopup
+
+            y: combo.height + 4
+            width: combo.width
+            height: Math.min(comboList.contentHeight + 10, 268)
+            padding: 4
+            background: Rectangle {
+                radius: 8
+                color: combo.skin.card_fill
+                border.color: combo.skin.edge_fill
+                border.width: 1
+            }
+            contentItem: ListView {
+                id: comboList
+
+                model: combo.options
+                clip: true
+                currentIndex: {
+                    const at = combo.options.indexOf(combo.draft)
+                    return at >= 0 ? at : -1
+                }
+                boundsBehavior: Flickable.StopAtBounds
+
+                delegate: Rectangle {
+                    // 与页上其它 Repeater 同一写法：裸 `index` / `modelData`（qmllint 退出码 0
+                    // 的那一条路），不写成 required property。
+                    width: comboList.width
+                    height: 28
+                    radius: 6
+                    color: optArea.containsMouse ? combo.skin.hover_fill
+                         : String(combo.options[index]) === combo.draft
+                           ? combo.skin.pick_fill : "transparent"
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left
+                        anchors.leftMargin: 10
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10
+                        text: String(modelData) === "" && combo.emptyLabel !== ""
+                              ? combo.emptyLabel : String(modelData)
+                        color: combo.skin.word_fill
+                        opacity: String(modelData) === "" && combo.emptyLabel !== "" ? 0.55 : 1
+                        font.pixelSize: combo.fontFace.px(13)
+                        // 字体下拉：每一项用它自己的族渲染预览（那族没真装上时 Qt 自己退回默认族）。
+                        font.family: combo.previewFont && String(modelData) !== ""
+                            ? String(modelData) : combo.fontFace.family
+                        elide: Text.ElideRight
+                    }
+
+                    MouseArea {
+                        id: optArea
+
+                        hoverEnabled: true
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            combo.committed(String(combo.options[index]))
+                            listPopup.close()
+                        }
+                    }
+                }
+
+                ScrollBar.vertical: ScrollBar {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 1
+
+                    contentItem: Rectangle {
+                        implicitWidth: 6
+                        radius: 3
+                        color: combo.skin.edge_fill
+                        opacity: comboList.ScrollBar.vertical.active ? 0.8 : 0.4
+                    }
+
+                    background: Rectangle {
+                        implicitWidth: 8
+                        color: "transparent"
+                    }
+                }
+            }
+        }
+    }
+
+    // P219（阶段 2）：快捷键捕获框。点下进入捕获态，组合键由 QML 收（`Keys.onPressed`），
+    // 修饰键+主键拼成原文交给桥归一化（`parse_bindable` 同一枚解析器，页上不抄第二份文法，
+    // #281）；Esc 取消、Backspace 清除（写空 = 解绑，core 那一支认空串）。
+    //
+    // P219 补丁（用户报「按按键框里看不到」）：捕获开始时经桥把全局热键**全数注销** ——
+    // 已注册的组合在系统层就会被 `RegisterHotKey` 截走，`WM_HOTKEY` 落进泵线程，焦点窗
+    // 一个键也看不见，捕获永远空手；结束（落定/取消/焦点丢/窗毁）原样还回。捕获途中每一枚
+    // 按键都有回话 —— 修饰键、没带修饰键、表外键各有一句提示，捕获框不再无声。
+    component HotkeyCapture: Rectangle {
+        id: cap
+
+        required property var skin
+        required property var fontFace
+        property string draft: ""
+        property bool capturing: false
+        // 捕获途中那句「刚收到的是什么」：拒绝的按键也给一句，框不再无声。hintTimer 一到就清。
+        property string hint: ""
+
+        signal committed(string value)
+
+        width: 260
+        height: 32
+        radius: 8
+        color: capturing ? skin.pick_fill
+             : capArea.containsMouse ? skin.hover_fill : skin.card_fill
+        border.color: capturing ? skin.accent_fill : skin.edge_fill
+        border.width: capturing ? 2 : 1
+
+        // 捕获态的收尾只有这一枚出口：翻状态、把借走的键还回去、清提示。落定、Esc、清除、
+        // 焦点丢四处走的都是它，不再各写一遍 —— 还键这一发漏了，用户的组合就死在系统层。
+        function endCapture() {
+            if (capturing) {
+                capturing = false
+                hint = ""
+                win.session.hotkeysResume()
+            }
+        }
+
+        /// Qt 的键码 → `parse_key` 认得的那一个词。表只收解析器接受的键 —— 表外的键交回
+        /// 空串，捕获态不收，而不是收下来让保存那一关红一次。
+        function keyName(k) {
+            if (k >= Qt.Key_A && k <= Qt.Key_Z)
+                return String.fromCharCode(97 + k - Qt.Key_A)
+            if (k >= Qt.Key_0 && k <= Qt.Key_9)
+                return String(k - Qt.Key_0)
+            if (k >= Qt.Key_F1 && k <= Qt.Key_F24)
+                return "f" + (k - Qt.Key_F1 + 1)
+            switch (k) {
+            case Qt.Key_Plus: return "+"
+            case Qt.Key_Escape: return "esc"
+            case Qt.Key_Tab: return "tab"
+            case Qt.Key_Return:
+            case Qt.Key_Enter: return "enter"
+            case Qt.Key_Space: return "space"
+            case Qt.Key_Insert: return "ins"
+            case Qt.Key_Delete: return "del"
+            case Qt.Key_Home: return "home"
+            case Qt.Key_End: return "end"
+            case Qt.Key_PageUp: return "pgup"
+            case Qt.Key_PageDown: return "pgdn"
+            case Qt.Key_Up: return "up"
+            case Qt.Key_Down: return "down"
+            case Qt.Key_Left: return "left"
+            case Qt.Key_Right: return "right"
+            case Qt.Key_Print: return "print"
+            case Qt.Key_ScrollLock: return "scrolllock"
+            case Qt.Key_NumLock: return "numlock"
+            case Qt.Key_CapsLock: return "capslock"
+            case Qt.Key_Pause: return "pause"
+            }
+            return ""
+        }
+
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left
+            anchors.leftMargin: 12
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            text: cap.capturing ? (cap.hint !== "" ? cap.hint : "按下组合键…（Esc 取消）")
+                 : cap.draft === "" ? "未绑定（点击捕获）" : cap.draft
+            color: cap.skin.word_fill
+            opacity: cap.capturing || cap.draft === "" ? 0.6 : 1
+            font.pixelSize: cap.fontFace.px(13)
+            font.family: cap.fontFace.family
+            elide: Text.ElideRight
+        }
+
+        HoverHandler {
+            id: capArea
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                // 借键盘在前，进捕获态在后：先注销，用户随后的组合才到得了这里。
+                win.session.hotkeysSuspend()
+                cap.capturing = true
+                cap.hint = ""
+                cap.forceActiveFocus()
+            }
+        }
+
+        Keys.onPressed: event => {
+            event.accepted = true
+            if (!cap.capturing)
+                return
+            // 修饰键自己按下也报一声：用户知道框在听。
+            if (event.key === Qt.Key_Control || event.key === Qt.Key_Shift
+                    || event.key === Qt.Key_Alt || event.key === Qt.Key_Meta
+                    || event.key === Qt.Key_AltGr) {
+                cap.hint = "按住修饰键，再按一个普通键"
+                hintTimer.restart()
+                return
+            }
+            if (event.key === Qt.Key_Escape) {
+                cap.endCapture()
+                return
+            }
+            if (event.key === Qt.Key_Backspace || event.key === Qt.Key_Delete) {
+                cap.endCapture()
+                cap.committed("")
+                return
+            }
+            const mods = []
+            if (event.modifiers & Qt.ControlModifier)
+                mods.push("ctrl")
+            if (event.modifiers & Qt.AltModifier)
+                mods.push("alt")
+            if (event.modifiers & Qt.ShiftModifier)
+                mods.push("shift")
+            if (event.modifiers & Qt.MetaModifier)
+                mods.push("win")
+            const key = cap.keyName(event.key)
+            if (key === "") {
+                cap.hint = "这一枚键不在可绑名单里，换一个试试"
+                hintTimer.restart()
+                return
+            }
+            // 带不带修饰键都交给桥归一化 —— 「哪些键能单独作全局键」（F1-F24 / PrtScn）是
+            // core 那枚 `is_bindable` 的判，页上不抄第二份（#281）。桥拒了（空串）就停在
+            // 捕获态给一句提示，收下了才落草稿。
+            const combo = mods.length ? mods.join("+") + "+" + key : key
+            const canon = String(win.session.settingsHotkeyNormalize(combo))
+            if (canon === "") {
+                cap.hint = "「" + key + "」不能单独作全局键：配 Ctrl / Alt / Shift / Win，或改用 F1-F24 / PrtScn"
+                hintTimer.restart()
+                return
+            }
+            cap.endCapture()
+            cap.committed(canon)
+        }
+
+        // 焦点丢了（点了别处）也走同一枚收尾 —— 借走的键当场还回。
+        onActiveFocusChanged: if (!activeFocus)
+            cap.endCapture()
+
+        // 设置窗在捕获途中被销毁：还键这一发不能欠。
+        Component.onDestruction: if (capturing)
+            win.session.hotkeysResume()
+
+        Timer {
+            id: hintTimer
+
+            interval: 2200
+            onTriggered: cap.hint = ""
+        }
+    }
+
     // 一扇正常的窗：有边框、进任务栏、接键盘。§5.20.1 说的是「设置页」，不是一个盖在桌面上的
     // 浮层，所以这里**不**写 `flags`：`Qt.Tool` / `FramelessWindowHint` 属于贴图与提示窗那一族。
     title: "falconshot-settings"
-    width: 840
+    width: 960
     // 520 → 700：这一扇窗现在下面多了一整节（两枚钮、那句总数、那一列行、两枚确认）。原来的
     // 300 行高随之收到 180 —— 这一节里没有任何一格是判据（量的都是 `visible`、类数、行数），
     // 尺寸改动的对面是「页上的东西在不在屏幕上」这一件 P142 也欠着的事。
@@ -350,6 +764,8 @@ Window {
     // 底部整截被裁 —— 用户报的「布局坏了」一半就是这一枚数。高度钳到 `Screen` 给的可用高
     // 减去一点边距，放不下的交给下面那枚整页滚动（`pageScroll`）；宽从 760 提到 840，十二枚
     // 页签挤成两行还掉字的那一排能站直。窗高仍不进任何一格读数，口径同上。
+    // 宽 840 → 960（P219 阶段 1）：页签换左栏导航，右栏内容面板在 960 里重新分得。窗宽同样
+    // 不进任何一格读数，口径同上。
     height: Math.min(1060, Screen.desktopAvailableHeight - 24)
     color: win.page_fill
 
@@ -492,7 +908,13 @@ Window {
     /// 这一行要的是开关吗。`rowsKind` 比 `rowsText` 短时（桥那侧交回空串的那一趟）答 `false` ——
     /// 宁可少画一枚开关，也不把开关安到没有那一行的位置去。
     function isSwitch(i) {
-        return i >= 0 && i < win.rowsKind.length && String(win.rowsKind[i]) !== "field"
+        if (!(i >= 0 && i < win.rowsKind.length))
+            return false
+        // P219（阶段 2）起非 field 的手型有六种，只有 on/off 两枚头是真开关 —— 枚举/数/
+        // 键位/字体/目录各有自己的格子，行尾那枚开关不再是它们的形状（「不是 field 就是
+        // 开关」的旧判据会把枚举行画上开关，按下去只会换来一句「这一行不是开关」）。
+        const head = String(win.rowsKind[i]).split(":")[0]
+        return head === "on" || head === "off"
     }
 
     /// 点中第 `i` 行：键与当前值从 `settingsRowAt` 那一对里来（不在这里切 `=`），输入框填上
@@ -533,10 +955,12 @@ Window {
             win.statusLine = "没有选中任何一行"
             return
         }
-        win.statusLine = String(win.session.settingsSet(win.pickKey, field.text))
+        const line = String(win.session.settingsSet(win.pickKey, field.text))
+        win.statusLine = line
         if (String(win.pickKey).indexOf("appearance.") === 0)
             win.syncAppearance()
         win.refreshPage()
+        maybeOfferRestart(win.pickKey, line)
     }
 
     /// 取消：草稿丢掉，一个字节也不递过桥。这一枚与 `saveDraft` 的分别是「调不调
@@ -549,6 +973,32 @@ Window {
         win.refreshPage()
         win.selectRow(win.pick)
         win.statusLine = "取消：草稿未写入"
+    }
+
+    /// P219（阶段 2）：数字那一档的 ± 。读的是 `field.text` 那一枚草稿，加完写回 —— 保存
+    /// 仍要走「保存」那一枚钮，这里不另开一条落盘的路。
+    function stepDraft(delta) {
+        const n = Number(String(field.text).trim())
+        field.text = String(isNaN(n) ? 0 : n + delta)
+    }
+
+    /// 捕获控件交回的组合键原文：交给桥归一化（`parse_bindable` 同源），归不动就一字不改。
+    /// 空串 = 清除 —— 写空就是解绑，core 那一支认空串。
+    function commitHotkeyDraft(value) {
+        if (value === "") {
+            field.text = ""
+            return
+        }
+        const canon = String(win.session.settingsHotkeyNormalize(value))
+        if (canon !== "")
+            field.text = canon
+    }
+
+    /// 「浏览」选中的目录 URL → 路径 → 草稿。桥交回空串（认不出）就一字不改。
+    function commitPathUrl(url) {
+        const path = String(win.session.settingsLocalPath(url))
+        if (path !== "")
+            field.text = path
     }
 
     /// 按下第 `i` 行那一枚开关：桥那侧翻一头，走的仍是 `write` 那一条完整的路（语法闸、原子
@@ -574,8 +1024,22 @@ Window {
     ///
     /// 「同一串键被两枚动作共用」那一行**给两枚**（每枚动作一枚）—— 删哪一个不由页去猜（#281）。
     function unbindAction(key) {
-        win.statusLine = String(win.session.settingsSet(key, ""))
+        const line = String(win.session.settingsSet(key, ""))
+        win.statusLine = line
         win.refreshPage()
+        maybeOfferRestart(key, line)
+    }
+
+    /// P219：`hotkey.actions` 整族的写要重启才挂上 —— 注册表只在启动那一刻装配，全仓没有
+    /// 第二处重注册（`RESTART_FAMILIES` 那封信；行文本上的「（需重启）」说的就是它）。写成了
+    /// （桥那句里没有「未写入 / 写盘失败」）就问一次「现在重启吗」，确认走 `restartApp`；
+    /// 拒了的写什么都没变，不该惊动人。
+    function maybeOfferRestart(key, line) {
+        if (String(key).indexOf("hotkey.actions.") !== 0)
+            return
+        if (line.indexOf("未写入") >= 0 || line.indexOf("写盘失败") >= 0)
+            return
+        restartDialog.open()
     }
 
     /// §5.16.2 规则第二句那一枚「把当前前台程序加进来」：一次桥，页上印的是那句 `Written::text`
@@ -1099,74 +1563,50 @@ Window {
         win.hide()
     }
 
-    // 整页滚动（P216）：窗高钳到屏内之后，页上内容多的一页（截图 19 行、输出 20 行，加上
-    // 常驻的导出/导入与调色板两节）天然比窗高。整页装进一枚 Flickable —— 页头的「首选项」
-    // 与那排页签跟着滚：量具的腿全是方法直调（`selectRow` / `field.text` / `saveDraft`…），
-    // 不做坐标点击，滚不滚都碰不到任何一格读数。
-    Flickable {
-        id: pageScroll
-
+    // P219（阶段 1）：双栏骨架。左栏是分类导航（替代 P216 那排折成两行的胶囊页签），右栏是
+    // 内容面板 —— 整页滚动改为**只有右栏滚**：12 类导航固定不滚，长页（截图 19 行、输出 20 行，
+    // 加上常驻的导出/导入与调色板两节）在右栏里滚。量具的腿全是方法直调（`selectRow` /
+    // `field.text` / `saveDraft`…），不做坐标点击，布局怎么摆都碰不到任何一格读数。
+    Row {
         anchors.fill: parent
-        contentWidth: width
-        contentHeight: pageBody.height + pageBody.y + 14
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
+        anchors.leftMargin: 16
+        anchors.rightMargin: 16
+        anchors.topMargin: 14
+        anchors.bottomMargin: 10
+        spacing: 16
 
-        ScrollBar.vertical: ScrollBar {
-            anchors.right: parent.right
-            anchors.rightMargin: 2
-
-            // Windows 原生 ScrollBar 在这张深色页上会画成亮白轨道；与 SettingsField 同一口径，
-            // 轨道和滑块都只取本窗已有的主题色，不让系统原始控件皮肤混进来。
-            contentItem: Rectangle {
-                implicitWidth: 6
-                radius: 3
-                color: pageScroll.ScrollBar.vertical.pressed
-                    ? win.accent_fill : win.edge_fill
-                opacity: pageScroll.ScrollBar.vertical.active ? 0.8 : 0.45
-            }
-
-            background: Rectangle {
-                implicitWidth: 8
-                color: "transparent"
-            }
-        }
-
+        // ── 左栏：页头 + 分类导航 ────────────────────────────────────────────────
         Column {
-            id: pageBody
+            id: leftNav
 
-            x: 16
-            y: 14
-            width: parent.width - 32
-            spacing: 10
+            width: 204
+            spacing: 4
 
-        // 页头：logo 与「首选项」同一排。图是 qrc 里已有的那一张（标题栏小图标同源），
-        // 纯装饰、无字 —— 名字与措辞的唯一作者仍在桥那侧（#281）。
-        Row {
-            spacing: 8
+            // 页头：logo 与「首选项」同一排。图是 qrc 里已有的那一张（标题栏小图标同源），
+            // 纯装饰、无字 —— 名字与措辞的唯一作者仍在桥那侧（#281）。
+            Row {
+                spacing: 8
 
-            Image {
-                anchors.verticalCenter: parent.verticalCenter
-                source: "qrc:/qt/qml/dev/falconshot/qml/logo.png"
-                sourceSize: Qt.size(22, 22)
-                fillMode: Image.PreserveAspectFit
-                mipmap: true
+                Image {
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: "qrc:/qt/qml/dev/falconshot/qml/logo.png"
+                    sourceSize: Qt.size(22, 22)
+                    fillMode: Image.PreserveAspectFit
+                    mipmap: true
+                }
+
+                Text {
+                    text: "首选项"
+                    color: win.word_fill
+                    font.pixelSize: uiFont.px(18)
+                    font.family: uiFont.family
+                    font.bold: true
+                }
             }
 
-            Text {
-                text: "首选项"
-                color: win.word_fill
-                font.pixelSize: uiFont.px(18)
-                font.family: uiFont.family
-                font.bold: true
-            }
-        }
+            Item { width: 1; height: 8 }
 
-        // 页顶那一排标签：一枚一类，枚数与次序全由桥那一份名单说了算，本文件一处不数。
-        Flow {
-            width: parent.width
-            spacing: 6
-
+            // 分类导航：一枚一类，枚数与次序全由桥那一份名单说了算，本文件一处不数。
             Repeater {
                 model: win.cats
 
@@ -1176,33 +1616,42 @@ Window {
                     // `modelData`）。不写成 `required property`：那一条路在这里没有对面跑过，
                     // 而一枚写错的必需属性是**当场放弃创建**，窗会安静地什么都不画。
 
-                    // P216：页签收成胶囊（radius 取半高、字 12、左右各留 8）—— 840 宽的页头
-                    // 里十二枚站得回一排；未选中那枚从描边卡片退成薄底/透明，选中态（底色 +
-                    // 2 px 边）因此在这一排里一眼可辨。
-                    width: tabWord.implicitWidth + 16
-                    height: 26
-                    radius: 13
+                    // P219：导航行收成整行宽的条目（高 34、字 13）—— 左栏 204 px 装得下最长的
+                    // 「高级与命令行」；未选中透明、悬停薄底、选中 `pick_fill`。
+                    width: parent.width
+                    height: 34
+                    radius: 8
                     color: win.which === index ? win.pick_fill
-                          : tabArea.containsMouse ? win.hover_fill : "transparent"
-                    border.color: win.which === index ? win.accent_fill : win.edge_fill
-                    // §7.4 第 3 条：「选中」不许只靠颜色说。底色与边框色那两枚是颜色通道，
-                    // 边框**宽窄**是形状通道 —— 1 px 与 2 px 的差别在黑白打印、在色盲、在
-                    // 截掉了颜色只剩轮廓的那一眼里都还在。手法抄的是本仓已有的那一处
-                    // （`GroupWindow.qml` 里聚焦那一行同样写 `? 2 : 1`），不是新发明的一枚。
-                    border.width: win.which === index ? 2 : 1
+                          : navArea.containsMouse ? win.hover_fill : "transparent"
+
+                    // §7.4 第 3 条：「选中」不许只靠颜色说。accent 左条是形状通道 —— 底色是
+                    // 颜色通道，这枚 3 px 的条在黑白打印、在色盲、在截掉了颜色只剩轮廓的那一
+                    // 眼里都还在。手法与 P218 调色板节标题那枚短条同一枚。
+                    Rectangle {
+                        visible: win.which === index
+                        width: 3
+                        height: 14
+                        radius: 1.5
+                        anchors.left: parent.left
+                        anchors.leftMargin: 7
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: win.accent_fill
+                    }
 
                     Text {
-                        id: tabWord
-
-                        anchors.centerIn: parent
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.left: parent.left
+                        anchors.leftMargin: 18
+                        width: parent.width - anchors.leftMargin - 6
                         text: String(modelData)
                         color: win.word_fill
-                        font.pixelSize: uiFont.px(12)
+                        font.pixelSize: uiFont.px(13)
                         font.family: uiFont.family
+                        elide: Text.ElideRight
                     }
 
                     MouseArea {
-                        id: tabArea
+                        id: navArea
 
                         hoverEnabled: true
                         anchors.fill: parent
@@ -1218,6 +1667,45 @@ Window {
                 }
             }
         }
+
+        // ── 右栏：内容面板，只有它滚 ─────────────────────────────────────────────
+        Flickable {
+            id: pageScroll
+
+            width: parent.width - leftNav.width - parent.spacing
+            height: parent.height
+            contentWidth: width
+            contentHeight: pageBody.height + pageBody.y + 14
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+
+            ScrollBar.vertical: ScrollBar {
+                anchors.right: parent.right
+                anchors.rightMargin: 2
+
+                // Windows 原生 ScrollBar 在这张深色页上会画成亮白轨道；与 SettingsField 同一口径，
+                // 轨道和滑块都只取本窗已有的主题色，不让系统原始控件皮肤混进来。
+                contentItem: Rectangle {
+                    implicitWidth: 6
+                    radius: 3
+                    color: pageScroll.ScrollBar.vertical.pressed
+                        ? win.accent_fill : win.edge_fill
+                    opacity: pageScroll.ScrollBar.vertical.active ? 0.8 : 0.45
+                }
+
+                background: Rectangle {
+                    implicitWidth: 8
+                    color: "transparent"
+                }
+            }
+
+            Column {
+                id: pageBody
+
+                x: 0
+                y: 0
+                width: parent.width
+                spacing: 12
 
         Text {
             text: win.cats.length > 0 ? String(win.cats[win.which]) + "（" + win.rowsText.length + " 行）" : ""
@@ -1269,37 +1757,19 @@ Window {
                 // 那半句切掉，而那一半正是这一句要递的东西。折行，不省略。
             }
 
-            Rectangle {
+            SettingsButton {
                 id: guideBtn
 
+                skin: win
+                fontFace: uiFont
                 anchors.right: parent.right
                 anchors.rightMargin: 10
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 8
-                width: ackWord.implicitWidth + 18
-                height: 24
-                radius: 5
-                color: win.card_fill
-                border.color: win.edge_fill
-                border.width: 1
-
-                Text {
-                    id: ackWord
-
-                    anchors.centerIn: parent
-                    // 这两个字不是本页自己起的名字：`crate::guide::ACK_WORD` 从桥递过来，与引导句
-                    // 里「按「知道了」之后…」那一段是同一枚常量（见 `ackWordText` 头顶那段）。
-                    text: win.ackWordText
-                    color: win.word_fill
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.ackGuide()
-                }
+                // 这两个字不是本页自己起的名字：`crate::guide::ACK_WORD` 从桥递过来，与引导句
+                // 里「按「知道了」之后…」那一段是同一枚常量（见 `ackWordText` 头顶那段）。
+                text: win.ackWordText
+                onActivated: win.ackGuide()
             }
         }
 
@@ -1320,7 +1790,7 @@ Window {
                 id: rowList
 
                 width: parent.width
-                spacing: 2
+                spacing: 4
 
                 Repeater {
                     model: win.rowsText
@@ -1341,7 +1811,7 @@ Window {
 
                         width: rowList.width
                         height: Math.max(44, rowCopy.implicitHeight + 16)
-                        radius: 5
+                        radius: 8
                         // P216：行底三态 —— 选中是卡片，悬停薄底，平时透明。过去每一行都描边
                         // 画框，二十行叠起来像一摞瓷砖；层次让给选中态与悬停态。
                         color: win.pick === index ? win.pick_fill
@@ -1463,6 +1933,9 @@ Window {
                 visible: win.pick >= 0
             }
 
+            // P219（阶段 2）：草稿编辑器按手型换形状。`field` 这一枚仍是**草稿的唯一真值**
+            // —— 量具的腿写的就是 `field.text`（selectRow / legRow），类型化控件改的也是它，
+            // 「保存/取消」两枚钮与 saveDraft/cancelDraft 一行不改。
             SettingsField {
                 id: field
 
@@ -1470,58 +1943,86 @@ Window {
                 fontFace: uiFont
                 width: 420
                 visible: win.pick >= 0
+                    && !win.draftIsEnum && !win.draftIsHotkey && !win.draftIsFont
                 placeholderText: "改这一枚键的值"
                 onAccepted: win.saveDraft()
             }
 
-            Rectangle {
-                width: saveWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                visible: win.pick >= 0
-                color: win.accent_fill
-
-                Text {
-                    id: saveWord
-
-                    anchors.centerIn: parent
-                    text: "保存"
-                    color: "#FFFFFF"
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.saveDraft()
-                }
+            // 数字那一档的步进：± 写回 field.text 那同一枚草稿。
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
+                compact: true
+                visible: win.pick >= 0 && win.draftIsNumber
+                text: "−"
+                onActivated: win.stepDraft(-1)
             }
 
-            Rectangle {
-                width: cancelWord.implicitWidth + 22
-                height: 30
-                radius: 6
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
+                compact: true
+                visible: win.pick >= 0 && win.draftIsNumber
+                text: "+"
+                onActivated: win.stepDraft(1)
+            }
+
+            // 闭集枚举：候选出自 core 的闸（value_options），不是页上抄的名单（#281）。
+            SettingsCombo {
+                skin: win
+                fontFace: uiFont
+                visible: win.pick >= 0 && win.draftIsEnum
+                options: win.draftEnumOptions
+                draft: field.text
+                onCommitted: value => field.text = value
+            }
+
+            // 字体：候选是窗出生那一刻桥枚举的系统字体；空串那一枚 = 跟出厂族走。
+            SettingsCombo {
+                skin: win
+                fontFace: uiFont
+                visible: win.pick >= 0 && win.draftIsFont
+                options: win.fontOptions
+                draft: field.text
+                emptyLabel: "（系统默认）"
+                previewFont: true
+                onCommitted: value => field.text = value
+            }
+
+            // 快捷键：点下进入捕获态，按组合键完成（桥归一化），Esc 取消、Backspace 清除。
+            HotkeyCapture {
+                skin: win
+                fontFace: uiFont
+                visible: win.pick >= 0 && win.draftIsHotkey
+                draft: field.text
+                onCommitted: value => win.commitHotkeyDraft(value)
+            }
+
+            // 目录：浏览交给 FolderDialog，选中的 URL 经桥那枚 local_path 读回路径。
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
+                compact: true
+                visible: win.pick >= 0 && win.draftIsPath
+                text: "浏览…"
+                onActivated: pathDialog.open()
+            }
+
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
                 visible: win.pick >= 0
-                color: win.card_fill
-                border.color: win.edge_fill
-                border.width: 1
+                text: "保存"
+                primary: true
+                onActivated: win.saveDraft()
+            }
 
-                Text {
-                    id: cancelWord
-
-                    anchors.centerIn: parent
-                    text: "取消"
-                    color: win.word_fill
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.cancelDraft()
-                }
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
+                visible: win.pick >= 0
+                text: "取消"
+                onActivated: win.cancelDraft()
             }
         }
 
@@ -1544,31 +2045,13 @@ Window {
             visible: win.exclusionWord !== ""
             height: visible ? exclusionBtn.height : 0
 
-            Rectangle {
+            SettingsButton {
                 id: exclusionBtn
 
-                width: exclusionLabel.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.card_fill
-                border.color: win.edge_fill
-                border.width: 1
-
-                Text {
-                    id: exclusionLabel
-
-                    anchors.centerIn: parent
-                    text: win.exclusionWord
-                    color: win.word_fill
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.addForeground()
-                }
+                skin: win
+                fontFace: uiFont
+                text: win.exclusionWord
+                onActivated: win.addForeground()
             }
         }
 
@@ -1630,9 +2113,14 @@ Window {
                                 font.pixelSize: uiFont.px(12)
                                 font.family: uiFont.family
                             }
-                            Button {
+                            // P218：Controls 的 Button 在这台机器上画的是系统原生皮（白底黑框），
+                            // 深色页上一格突兀的白 —— 换成与本页同一套餐具的 `SettingsButton`。
+                            SettingsButton {
+                                skin: win
+                                fontFace: uiFont
+                                compact: true
                                 text: "解绑"
-                                onClicked: win.unbindAction(String(modelData).split("=")[1])
+                                onActivated: win.unbindAction(String(modelData).split("=")[1])
                             }
                         }
                     }
@@ -1658,61 +2146,28 @@ Window {
             visible: win.updateWords.length >= 2
             height: visible ? checkBtn.height : 0
 
-            Rectangle {
+            SettingsButton {
                 id: checkBtn
 
-                width: checkWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.card_fill
-                border.color: win.edge_fill
-                border.width: 1
-
-                Text {
-                    id: checkWord
-
-                    anchors.centerIn: parent
-                    text: win.updateWords.length >= 1 ? String(win.updateWords[0]) : ""
-                    color: win.word_fill
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    // 这一趟还在路上时不接第二下。桥那一臂（`start_update_check`）自己也拒 ——
-                    // 那里拒的是「两趟各取各的清单、后落地的盖掉先落地的」这一种坏，而页与托盘
-                    // 共用那一手；这里的 `enabled` 只是少让人按一次注定被拒的钮。
-                    enabled: !win.session.update_busy
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.askUpdate()
-                }
+                skin: win
+                fontFace: uiFont
+                // 这一趟还在路上时不接第二下。桥那一臂（`start_update_check`）自己也拒 ——
+                // 那里拒的是「两趟各取各的清单、后落地的盖掉先落地的」这一种坏，而页与托盘
+                // 共用那一手；这里的 `enabled` 只是少让人按一次注定被拒的钮。
+                enabled: !win.session.update_busy
+                text: win.updateWords.length >= 1 ? String(win.updateWords[0]) : ""
+                onActivated: win.askUpdate()
             }
 
-            Rectangle {
+            SettingsButton {
                 id: dlBtn
 
+                skin: win
+                fontFace: uiFont
                 visible: win.updateDownloadUrl !== ""
-                width: dlWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.accent_fill
-
-                Text {
-                    id: dlWord
-
-                    anchors.centerIn: parent
-                    text: win.updateWords.length >= 2 ? String(win.updateWords[1]) : ""
-                    color: "#FFFFFF"
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.openDownload()
-                }
+                text: win.updateWords.length >= 2 ? String(win.updateWords[1]) : ""
+                primary: true
+                onActivated: win.openDownload()
             }
         }
 
@@ -1736,31 +2191,13 @@ Window {
             visible: win.feedbackWords.length >= 7
             height: visible ? implicitHeight : 0
 
-            Rectangle {
+            SettingsButton {
                 id: feedbackAskBtn
 
-                width: feedbackAskWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.card_fill
-                border.color: win.edge_fill
-                border.width: 1
-
-                Text {
-                    id: feedbackAskWord
-
-                    anchors.centerIn: parent
-                    text: win.feedbackWord(0)
-                    color: win.word_fill
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.feedbackAsk()
-                }
+                skin: win
+                fontFace: uiFont
+                text: win.feedbackWord(0)
+                onActivated: win.feedbackAsk()
             }
 
             Column {
@@ -1815,12 +2252,57 @@ Window {
                 }
 
                 // 第 3 步那枚「决定」：它改的是**出去的那一段字**，不是屏幕上的一句装饰 ——
-                // 这一条由门 ⑤ 那一格判，页上这一枚只负责把它的样子递给桥。
-                CheckBox {
+                // 这一条由门 ⑤ 那一格判，页上这一枚只负责把它的样子递给桥。P218：Controls 的
+                // CheckBox 在这台机器上画的是系统原生皮，与本页其余餐具不同宗 —— 换成自绘的
+                // 一枚：勾框与字都在本页的主题色里。`checked` 仍是页上唯一的那枚真值，
+                // `feedbackRefresh` / `feedbackSend` 读的还是它；字照旧来自桥（#281）。
+                // 勾框与字上各垫一枚 MouseArea：Row 是定位器，子项不能 anchors.fill 整行。
+                Row {
                     id: feedbackLogs
 
-                    text: win.feedbackWord(2)
+                    property bool checked: false
+
                     onCheckedChanged: win.feedbackRefresh()
+
+                    spacing: 8
+
+                    Rectangle {
+                        width: 16
+                        height: 16
+                        radius: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: feedbackLogs.checked ? win.accent_fill : win.card_fill
+                        border.color: feedbackLogs.checked ? win.accent_fill : win.edge_fill
+                        border.width: 1
+
+                        Text {
+                            anchors.centerIn: parent
+                            text: feedbackLogs.checked ? "✓" : ""
+                            color: "#FFFFFF"
+                            font.pixelSize: uiFont.px(12)
+                            font.family: uiFont.family
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: feedbackLogs.checked = !feedbackLogs.checked
+                        }
+                    }
+
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: win.feedbackWord(2)
+                        color: win.word_fill
+                        font.pixelSize: uiFont.px(13)
+                        font.family: uiFont.family
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: feedbackLogs.checked = !feedbackLogs.checked
+                        }
+                    }
                 }
 
                 Text {
@@ -1848,56 +2330,23 @@ Window {
 
                     spacing: 8
 
-                    Rectangle {
+                    SettingsButton {
                         id: feedbackSendBtn
 
-                        width: feedbackSendWord.implicitWidth + 22
-                        height: 30
-                        radius: 6
-                        color: win.accent_fill
-
-                        Text {
-                            id: feedbackSendWord
-
-                            anchors.centerIn: parent
-                            text: win.feedbackWord(5)
-                            color: "#FFFFFF"
-                            font.pixelSize: uiFont.px(13)
-                            font.family: uiFont.family
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: win.feedbackSend()
-                        }
+                        skin: win
+                        fontFace: uiFont
+                        text: win.feedbackWord(5)
+                        primary: true
+                        onActivated: win.feedbackSend()
                     }
 
-                    Rectangle {
+                    SettingsButton {
                         id: feedbackCloseBtn
 
-                        width: feedbackCloseWord.implicitWidth + 22
-                        height: 30
-                        radius: 6
-                        color: win.card_fill
-                        border.color: win.edge_fill
-                        border.width: 1
-
-                        Text {
-                            id: feedbackCloseWord
-
-                            anchors.centerIn: parent
-                            text: win.feedbackWord(6)
-                            color: win.word_fill
-                            font.pixelSize: uiFont.px(13)
-                            font.family: uiFont.family
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: win.feedbackClose()
-                        }
+                        skin: win
+                        fontFace: uiFont
+                        text: win.feedbackWord(6)
+                        onActivated: win.feedbackClose()
                     }
                 }
             }
@@ -1914,6 +2363,15 @@ Window {
             maximumLineCount: 1
         }
 
+        // P218：分节线。页脚三节（当前页 / 配置文件 / 调色板）之间的一道浅线，只分开、不命名 ——
+        // 节名一旦写在本页就是第二份措辞（#281）。
+        Rectangle {
+            width: parent.width
+            height: 1
+            color: win.edge_fill
+            opacity: 0.35
+        }
+
         // ── §5.20.3：导出配置 / 导入配置 那两枚钮，与「将被覆盖的项目」那一格 ──────────
         //
         // 这枚区块在产品会话里**一直看得见** —— PRD 那一条说的是设置页上的两只手，不是量具专用的
@@ -1922,57 +2380,23 @@ Window {
         Row {
             spacing: 8
 
-            Rectangle {
-                width: exportWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.card_fill
-                border.color: win.edge_fill
-                border.width: 1
-
-                Text {
-                    id: exportWord
-
-                    anchors.centerIn: parent
-                    text: "导出配置"
-                    color: win.word_fill
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
+                text: "导出配置"
 
                 // 钮自己只开一张对话框：落到哪份档、写出几枚键，全在对话框与 Rust 那一头。
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: exportDialog.open()
-                }
+                onActivated: exportDialog.open()
             }
 
-            Rectangle {
-                width: importWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.card_fill
-                border.color: win.edge_fill
-                border.width: 1
-
-                Text {
-                    id: importWord
-
-                    anchors.centerIn: parent
-                    text: "导入配置"
-                    color: win.word_fill
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
+                text: "导入配置"
 
                 // 选完档当场只做一件事：把「会盖掉哪几枚」问出来画在下面。「导入即写」在这里是
                 // 没有的 —— 写要下面那枚「确认应用」按下去才发生（§5.20.3 步骤 5）。
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: importDialog.open()
-                }
+                onActivated: importDialog.open()
             }
         }
 
@@ -2002,15 +2426,15 @@ Window {
                 id: ioList
 
                 width: parent.width
-                spacing: 3
+                spacing: 4
 
                 Repeater {
                     model: win.ioRows
 
                     Rectangle {
                         width: ioList.width
-                        height: ioRowWord.implicitHeight + 8
-                        radius: 4
+                        height: ioRowWord.implicitHeight + 12
+                        radius: 6
                         color: win.card_fill
                         border.color: win.edge_fill
                         border.width: 1
@@ -2038,52 +2462,19 @@ Window {
             visible: win.hasIoRows
             spacing: 8
 
-            Rectangle {
-                width: applyWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.accent_fill
-
-                Text {
-                    id: applyWord
-
-                    anchors.centerIn: parent
-                    text: "确认应用"
-                    color: "#FFFFFF"
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.doImportApply()
-                }
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
+                text: "确认应用"
+                primary: true
+                onActivated: win.doImportApply()
             }
 
-            Rectangle {
-                width: dropWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.card_fill
-                border.color: win.edge_fill
-                border.width: 1
-
-                Text {
-                    id: dropWord
-
-                    anchors.centerIn: parent
-                    text: "不应用"
-                    color: win.word_fill
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.cancelImport()
-                }
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
+                text: "不应用"
+                onActivated: win.cancelImport()
             }
         }
 
@@ -2099,17 +2490,39 @@ Window {
             maximumLineCount: 1
         }
 
+        // P218：第二道分节线（当前页 / 配置文件 / 调色板）。
+        Rectangle {
+            width: parent.width
+            height: 1
+            color: win.edge_fill
+            opacity: 0.35
+        }
+
         // ── §5.7.22 步骤 1/2/3：调色板管理那一格 ────────────────────────────────
         //
         // 与上面那一节同一枚道理：这一格在产品会话里**一直看得见** —— PRD 那一条说的是设置页上的
         // 一双手，不是量具专用的一层皮。跑不跑腿由最下面那枚 Timer 决定，看得见看不见由配置决定。
         // 抬头与那十二枚钮写的字全来自 `settingsPaletteWords()`，本文件一处不抄第二份（#281）。
-        Text {
-            text: win.palWords.length > 0 ? String(win.palWords[0]) : ""
-            color: win.word_fill
-            font.pixelSize: uiFont.px(14)
-            font.family: uiFont.family
-            font.bold: true
+        // P218：节标题左侧一枚 accent 短条 —— 「这一节是什么」的颜色之外还有形状可认（§7.4），
+        // 字照旧来自桥（#281）。
+        Row {
+            spacing: 8
+
+            Rectangle {
+                width: 3
+                height: 14
+                radius: 1.5
+                anchors.verticalCenter: parent.verticalCenter
+                color: win.accent_fill
+            }
+
+            Text {
+                text: win.palWords.length > 0 ? String(win.palWords[0]) : ""
+                color: win.word_fill
+                font.pixelSize: uiFont.px(14)
+                font.family: uiFont.family
+                font.bold: true
+            }
         }
 
         // 那一排色：一枚一行，行首一块**真色**。画的是 `settingsPaletteBand()` 现读的那份名单，
@@ -2126,7 +2539,7 @@ Window {
                 id: palList
 
                 width: parent.width
-                spacing: 3
+                spacing: 4
 
                 Repeater {
                     model: win.palBand
@@ -2139,8 +2552,8 @@ Window {
                         readonly property string sw: win.palHex(index)
 
                         width: palList.width
-                        height: 22
-                        radius: 4
+                        height: 26
+                        radius: 6
                         color: win.palPick === index ? win.pick_fill : win.card_fill
                         border.color: win.palPick === index ? win.accent_fill : win.edge_fill
                         // §7.4 第 3 条，与上面页签那一行同一枚手法、同一个理由：边框宽窄是
@@ -2153,9 +2566,9 @@ Window {
                             spacing: 6
 
                             Rectangle {
-                                width: 14
-                                height: 14
-                                radius: 3
+                                width: 16
+                                height: 16
+                                radius: 4
                                 // 空串不是一枚颜色：那一格画成本页的底，而不是让 Qt 报一句
                                 // `Invalid color definition` —— 「这一行没画出色」本来就该看得见。
                                 color: palRow.sw === "" ? win.page_fill : palRow.sw
@@ -2194,131 +2607,44 @@ Window {
                 placeholderText: "#RRGGBB"
             }
 
-            Rectangle {
-                width: palAddWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.accent_fill
-
-                Text {
-                    id: palAddWord
-
-                    anchors.centerIn: parent
-                    text: win.palWords.length > 1 ? String(win.palWords[1]) : ""
-                    color: "#FFFFFF"
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.addTypedHex()
-                }
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
+                text: win.palWords.length > 1 ? String(win.palWords[1]) : ""
+                primary: true
+                onActivated: win.addTypedHex()
             }
 
-            Rectangle {
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
                 visible: win.hasPalPick
-                width: palDelWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.card_fill
-                border.color: win.edge_fill
-                border.width: 1
-
-                Text {
-                    id: palDelWord
-
-                    anchors.centerIn: parent
-                    text: win.palWords.length > 2 ? String(win.palWords[2]) : ""
-                    color: win.word_fill
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.deletePickedSwatch()
-                }
+                text: win.palWords.length > 2 ? String(win.palWords[2]) : ""
+                onActivated: win.deletePickedSwatch()
             }
 
-            Rectangle {
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
                 visible: win.hasPalPick
-                width: palUpWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.card_fill
-                border.color: win.edge_fill
-                border.width: 1
-
-                Text {
-                    id: palUpWord
-
-                    anchors.centerIn: parent
-                    text: win.palWords.length > 3 ? String(win.palWords[3]) : ""
-                    color: win.word_fill
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.movePickedUp()
-                }
+                text: win.palWords.length > 3 ? String(win.palWords[3]) : ""
+                onActivated: win.movePickedUp()
             }
 
-            Rectangle {
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
                 visible: win.hasPalPick
-                width: palDownWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.card_fill
-                border.color: win.edge_fill
-                border.width: 1
-
-                Text {
-                    id: palDownWord
-
-                    anchors.centerIn: parent
-                    text: win.palWords.length > 4 ? String(win.palWords[4]) : ""
-                    color: win.word_fill
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.movePickedDown()
-                }
+                text: win.palWords.length > 4 ? String(win.palWords[4]) : ""
+                onActivated: win.movePickedDown()
             }
 
-            Rectangle {
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
                 visible: win.hasPalPick
-                width: palEditWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.card_fill
-                border.color: win.edge_fill
-                border.width: 1
-
-                Text {
-                    id: palEditWord
-
-                    anchors.centerIn: parent
-                    text: win.palWords.length > 5 ? String(win.palWords[5]) : ""
-                    color: win.word_fill
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.editPickedSwatch()
-                }
+                text: win.palWords.length > 5 ? String(win.palWords[5]) : ""
+                onActivated: win.editPickedSwatch()
             }
         }
 
@@ -2336,15 +2662,15 @@ Window {
                 id: palSchemeList
 
                 width: parent.width
-                spacing: 3
+                spacing: 4
 
                 Repeater {
                     model: win.palSchemes
 
                     Rectangle {
                         width: palSchemeList.width
-                        height: 22
-                        radius: 4
+                        height: 26
+                        radius: 6
                         color: win.palScheme === index ? win.pick_fill : win.card_fill
                         border.color: win.palScheme === index ? win.accent_fill : win.edge_fill
                         // §7.4 第 3 条，与上面页签那一行同一枚手法、同一个理由：边框宽窄是
@@ -2387,79 +2713,28 @@ Window {
                 onAccepted: win.saveSchemeNamed()
             }
 
-            Rectangle {
-                width: palSaveWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.accent_fill
-
-                Text {
-                    id: palSaveWord
-
-                    anchors.centerIn: parent
-                    text: win.palWords.length > 6 ? String(win.palWords[6]) : ""
-                    color: "#FFFFFF"
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.saveSchemeNamed()
-                }
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
+                text: win.palWords.length > 6 ? String(win.palWords[6]) : ""
+                primary: true
+                onActivated: win.saveSchemeNamed()
             }
 
-            Rectangle {
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
                 visible: win.hasPalScheme
-                width: palApplyWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.card_fill
-                border.color: win.edge_fill
-                border.width: 1
-
-                Text {
-                    id: palApplyWord
-
-                    anchors.centerIn: parent
-                    text: win.palWords.length > 7 ? String(win.palWords[7]) : ""
-                    color: win.word_fill
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.applyPickedScheme()
-                }
+                text: win.palWords.length > 7 ? String(win.palWords[7]) : ""
+                onActivated: win.applyPickedScheme()
             }
 
-            Rectangle {
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
                 visible: win.hasPalScheme
-                width: palDropWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.card_fill
-                border.color: win.edge_fill
-                border.width: 1
-
-                Text {
-                    id: palDropWord
-
-                    anchors.centerIn: parent
-                    text: win.palWords.length > 8 ? String(win.palWords[8]) : ""
-                    color: win.word_fill
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.dropPickedScheme()
-                }
+                text: win.palWords.length > 8 ? String(win.palWords[8]) : ""
+                onActivated: win.dropPickedScheme()
             }
         }
 
@@ -2471,57 +2746,23 @@ Window {
         Row {
             spacing: 8
 
-            Rectangle {
-                width: palExportWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.card_fill
-                border.color: win.edge_fill
-                border.width: 1
-
-                Text {
-                    id: palExportWord
-
-                    anchors.centerIn: parent
-                    text: win.palWords.length > 9 ? String(win.palWords[9]) : ""
-                    color: win.word_fill
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
+                text: win.palWords.length > 9 ? String(win.palWords[9]) : ""
 
                 // 钮自己只开一张对话框：落到哪份档、写出几枚，全在对话框与 Rust 那一头。
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: palExportDialog.open()
-                }
+                onActivated: palExportDialog.open()
             }
 
-            Rectangle {
-                width: palImportWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.card_fill
-                border.color: win.edge_fill
-                border.width: 1
-
-                Text {
-                    id: palImportWord
-
-                    anchors.centerIn: parent
-                    text: win.palWords.length > 10 ? String(win.palWords[10]) : ""
-                    color: win.word_fill
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
+                text: win.palWords.length > 10 ? String(win.palWords[10]) : ""
 
                 // 选完档当场只做一件事：把「会换成哪一排」问出来画在下面。「导入即写」在这里是没有
                 // 的 —— 换要下面那枚「确认应用这一份」按下去才发生（§5.7.22 步骤 5）。
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: palImportDialog.open()
-                }
+                onActivated: palImportDialog.open()
             }
         }
 
@@ -2551,15 +2792,15 @@ Window {
                 id: palIoList
 
                 width: parent.width
-                spacing: 3
+                spacing: 4
 
                 Repeater {
                     model: win.palIoRows
 
                     Rectangle {
                         width: palIoList.width
-                        height: palIoRowWord.implicitHeight + 8
-                        radius: 4
+                        height: palIoRowWord.implicitHeight + 12
+                        radius: 6
                         color: win.card_fill
                         border.color: win.edge_fill
                         border.width: 1
@@ -2587,52 +2828,19 @@ Window {
             visible: win.hasPalIoRows
             spacing: 8
 
-            Rectangle {
-                width: palIoApplyWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.accent_fill
-
-                Text {
-                    id: palIoApplyWord
-
-                    anchors.centerIn: parent
-                    text: win.palWords.length > 11 ? String(win.palWords[11]) : ""
-                    color: "#FFFFFF"
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.doPalIoApply()
-                }
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
+                text: win.palWords.length > 11 ? String(win.palWords[11]) : ""
+                primary: true
+                onActivated: win.doPalIoApply()
             }
 
-            Rectangle {
-                width: palIoCancelWord.implicitWidth + 22
-                height: 30
-                radius: 6
-                color: win.card_fill
-                border.color: win.edge_fill
-                border.width: 1
-
-                Text {
-                    id: palIoCancelWord
-
-                    anchors.centerIn: parent
-                    text: win.palWords.length > 12 ? String(win.palWords[12]) : ""
-                    color: win.word_fill
-                    font.pixelSize: uiFont.px(13)
-                    font.family: uiFont.family
-                }
-
-                MouseArea {
-                    anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: win.cancelPalIo()
-                }
+            SettingsButton {
+                skin: win
+                fontFace: uiFont
+                text: win.palWords.length > 12 ? String(win.palWords[12]) : ""
+                onActivated: win.cancelPalIo()
             }
         }
 
@@ -2648,33 +2856,17 @@ Window {
             maximumLineCount: 1
         }
 
-        Rectangle {
-            width: closeWord.implicitWidth + 22
-            height: 30
-            radius: 6
-            color: win.card_fill
-            border.color: win.edge_fill
-            border.width: 1
-
-            Text {
-                id: closeWord
-
-                anchors.centerIn: parent
-                text: "关闭"
-                color: win.word_fill
-                font.pixelSize: uiFont.px(13)
-                font.family: uiFont.family
-            }
+        SettingsButton {
+            skin: win
+            fontFace: uiFont
+            text: "关闭"
 
             // 关窗那一枚写的是 `settings_open`，不是 `visible`：谁造这扇窗，销毁就归谁。
             // 这里 `hide()` 一句也不写 —— 写完 0 之后 `main.qml` 那一条腿会 `close()` 再
             // `destroy()`，把「关掉」这件事只留一处做（#281）。
-            MouseArea {
-                anchors.fill: parent
-                cursorShape: Qt.PointingHandCursor
-                onClicked: win.session.settings_open = 0
-            }
+            onActivated: win.session.settings_open = 0
         }
+    }
     }
     }
 
@@ -2698,8 +2890,18 @@ Window {
     // 场下仍只有 show() 与 hide() 两个入口。
     onVisibleChanged: if (visible) win.session.applyWindowIcons()
 
+    // P219 补丁（用户报「首选项又打不开」）：标题栏的 X 与 Alt+F4 也得把「关掉」这件事写回
+    // `settings_open`。此前只有页内那枚「关闭」钮写它 —— 从 X 关掉的窗 visible=false 而旗子
+    // 停在 1：窗对象活着但看不见，托盘下一枚「设置」照旧写 1，同值不 notify，sync 认「窗已在」
+    // 什么都不做 —— 首选项从此打不开，直到进程重启。写 0 让 sync 走 close/destroy 的正规腿；
+    // sync 自己那次 close() 再进这一臂是同值重入（0 → 0 不 notify），不会成环。
+    onClosing: win.session.settings_open = 0
+
     Component.onCompleted: {
         win.cats = win.splitLine(win.session.settingsCategories())
+        // P219（阶段 2）：字体候选窗出生那一刻问一次桥 —— 这台机器装了什么族，窗活着的时候
+        // 不会变；空串那枚排最前 = 跟出厂族走。
+        win.fontOptions = [""].concat(win.splitLine(win.session.settingsFontFamilies()))
         win.plan = win.splitPlan(win.session.settingsGaugePlan())
         win.ioPlan = win.splitPlan(win.session.settingsIoPlan())
         // 第三副计划，与上面两副同一枚口径：只在出生时读一次，空串就是这一趟没有门要跑。
@@ -2844,5 +3046,30 @@ Window {
         nameFilters: ["调色板 (*.txt)", "所有文件 (*)"]
         onVisibleChanged: visible ? win.session.dialogOpened() : win.session.dialogClosed()
         onAccepted: win.doPalIoPreview(String(palImportDialog.selectedFile))
+    }
+
+    // P219（阶段 2）：目录那一档（`output.save_dir` / `advanced.data_dir`）的「浏览」。
+    // 选中交回的是 URL，桥那枚 `settingsLocalPath` 用 `save::local_path` 同一只手读回路径
+    // —— 本程序里 URL 变路径只此一处手（P37 量过 `toLocalFile()` 在这台 Qt 上是
+    // `undefined`），窗里不抄第二份。
+    FolderDialog {
+        id: pathDialog
+
+        onVisibleChanged: visible ? win.session.dialogOpened() : win.session.dialogClosed()
+        onAccepted: win.commitPathUrl(String(pathDialog.selectedFolder))
+    }
+
+    // P219：「现在重启吗」那一枚确认。确认走 `restartApp` —— 先把新实例托孤给一枚隐藏的
+    // 等待者（等本进程退场才拉起，全局键才注册得出去），再走托盘「退出」同一条退场路。
+    MessageDialog {
+        id: restartDialog
+
+        title: "重启 Falconshot"
+        text: "快捷键已修改，需要重启应用才能生效。现在重启吗？"
+        buttons: MessageDialog.Yes | MessageDialog.No
+        onButtonClicked: function (button, role) {
+            if (button === MessageDialog.Yes)
+                win.session.restartApp()
+        }
     }
 }

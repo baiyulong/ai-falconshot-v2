@@ -224,12 +224,16 @@ impl Spec {
 
     /// A binding with no modifiers is only global for keys no other app uses as
     /// text input: `Print` and the extended function keys.
+    ///
+    /// P219（用户拍板）：F1-F12 单键也放行 —— 它们是各应用的功能键（F1 帮助、F2 重命名、
+    /// F5 刷新），全局注册后**整台机器**按下去都不再进那个应用而是触发本程序；这是用户
+    /// 自选的代价，不是这一层替他挡掉的坑。`RegisterHotKey` 对裸 F 键本就照收。
     pub fn is_bindable(&self) -> bool {
         if !self.mods.none() {
             return true;
         }
         match self.key {
-            Key::Func(n) => n >= 13,
+            Key::Func(_) => true,
             Key::Special(Special::PrintScreen) => true,
             _ => false,
         }
@@ -561,10 +565,10 @@ mod tests {
             parse_bindable("a").unwrap_err(),
             HotkeyError::NeedsModifier("A".into())
         );
-        assert_eq!(
-            parse_bindable("f1").unwrap_err(),
-            HotkeyError::NeedsModifier("F1".into())
-        );
+        // P219（用户拍板）：F1-F12 裸键放行 —— 它们是各应用的功能键，全局注册后整台机器
+        // 按下去都触发本程序；代价写进 `is_bindable` 头顶那封信，不在这一格再拦一次。
+        assert_eq!(parse_bindable("f1").unwrap().canonical(), "f1");
+        assert!(parse_bindable("f12").is_ok());
         assert!(parse_bindable("f13").is_ok());
         assert!(parse_bindable("print").is_ok());
     }

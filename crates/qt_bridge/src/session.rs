@@ -103,6 +103,11 @@ pub mod qobject {
         /// what a run can show without unplugging a monitor to get the rest.
         #[rust_name = "pin_screen_watch_connections"]
         fn pinScreenWatchConnections() -> i32;
+
+        /// P219（阶段 2）：系统里装着的每一族字体，`\u{1D}` 连着。字体下拉的候选出自
+        /// `QFontDatabase` —— 它是 C++ 一侧的东西，Rust 端没有等价物可问。
+        #[rust_name = "pin_font_families"]
+        fn pinFontFamilies() -> QString;
     }
 
     extern "RustQt" {
@@ -1257,15 +1262,58 @@ pub mod qobject {
         #[cxx_name = "settingsSet"]
         fn settings_set(self: &Self, key: &QString, value: &QString) -> QString;
 
-        /// 第 `which` 类每一行要哪一只手：`on` / `off` / `field`，用 `\u{1d}` 连着，与
+        /// 第 `which` 类每一行要哪一只手：`on` / `off` / `field` / `enum:候选|候选` /
+        /// `number` / `hotkey` / `font` / `path`，用 `\u{1d}` 连着，与
         /// [`Self::settingsPage`] 切出来的行**一一对应**（长度差一位就是把某行的手型安到了邻居头上）。
         ///
         /// 窗自己不判这一件事：按页上那串文本猜会把一枚恰好写着 `true` 的字体名画成开关，而
         /// 按下去就是把那一格写成 `false` —— 那一步在语法闸上是过得去的。判的是档里存着的**类型**
-        /// （`Config::get_bool`），界面只画。
+        /// （`Config::get_bool` / `Config::is_numeric` / `Config::value_options`），界面只画。
         #[qinvokable]
         #[cxx_name = "settingsRowKinds"]
         fn settings_row_kinds(self: &Self, which: i32) -> QString;
+
+        /// 字体下拉的候选：shim 枚举的系统字体（`QFontDatabase::families`），`\u{1d}` 连着。
+        /// 窗出生那一刻读一次就够 —— 这台机器装了什么族，窗活着的时候不会变。
+        #[qinvokable]
+        #[cxx_name = "settingsFontFamilies"]
+        fn settings_font_families(self: &Self) -> QString;
+
+        /// 捕获控件收到的组合键原文（如 `shift+ctrl+a`）归一化成档里存的形态；收不下
+        /// （没有修饰键、键不认识）交回空串。归一与拒收用的是 `parse_bindable` 同一枚
+        /// 解析器 —— 与 [`Self::settingsSet`] 那道闸同源，页上不抄第二份文法（#281）。
+        #[qinvokable]
+        #[cxx_name = "settingsHotkeyNormalize"]
+        fn settings_hotkey_normalize(self: &Self, raw: &QString) -> QString;
+
+        /// 目录「浏览」选中的 `file:///…` 读回本地路径 —— `save::local_path` 那一只手。
+        /// 本程序里 URL 变路径只有这一处（P37 量过 `toLocalFile()` 在这台 Qt 上是
+        /// `undefined`），窗里不抄第二份。
+        #[qinvokable]
+        #[cxx_name = "settingsLocalPath"]
+        fn settings_local_path(self: &Self, url: &QString) -> QString;
+
+        /// P219（阶段 2）：快捷键捕获把全局键借走的那一手。已注册的组合在系统层就会被
+        /// `RegisterHotKey` 截走，焦点窗根本看不见 —— 捕获开始时全数注销，用户按任何组合
+        /// （含本进程已绑的那些）才能以普通按键到达捕获框。捕获结束（落定/取消/焦点丢）
+        /// 由 [`Self::hotkeysResume`] 原样还回。
+        #[qinvokable]
+        #[cxx_name = "hotkeysSuspend"]
+        fn hotkeys_suspend(self: &Self) -> bool;
+
+        /// 捕获结束的那一手：按注册时的形状原样重注册。幂等 —— 没借走时投这一发，泵线程
+        /// 的重注册一枚也成不了、状态原样。
+        #[qinvokable]
+        #[cxx_name = "hotkeysResume"]
+        fn hotkeys_resume(self: &Self) -> bool;
+
+        /// P219：热键改完那枚「现在重启吗」的**确认那一手**。次序不可换：先把新实例托孤给
+        /// 一枚隐藏的等待者 —— 等本进程退场才拉起；新实例若比旧实例的注销早一拍，它的全局
+        /// 键会全部注册失败（壳答「已注册」）。然后走托盘「退出」同一条退场路（清遮罩、扫
+        /// 临时文件、`quit_after(0)`），托孤的等待者看到进程退场，把新实例拉起来。
+        #[qinvokable]
+        #[cxx_name = "restartApp"]
+        fn restart_app(self: Pin<&mut Self>);
 
         /// 按下第 `which` 类第 `index` 行上那一枚开关：翻一头，走的与「按保存」**同一条路**
         /// （语法闸、原子落盘、`Written::text` 那一整句）—— 这里不开第二条落盘的路，否则「页上
@@ -2980,6 +3028,67 @@ impl qobject::Session {
             Ok(i) => QString::from(crate::settings_view::kinds_line(i).as_str()),
             Err(_) => QString::default(),
         }
+    }
+
+    pub fn settings_font_families(&self) -> QString {
+        qobject::pin_font_families()
+    }
+
+    pub fn settings_hotkey_normalize(&self, raw: &QString) -> QString {
+        match falcon_core::hotkeys::parse_bindable(raw.to_string().as_str()) {
+            Ok(spec) => QString::from(spec.canonical().as_str()),
+            Err(_) => QString::default(),
+        }
+    }
+
+    pub fn settings_local_path(&self, url: &QString) -> QString {
+        QString::from(crate::save::local_path(url.to_string().as_str()).into_owned().as_str())
+    }
+
+    pub fn hotkeys_suspend(&self) -> bool {
+        crate::hotkey::suspend_keys_for_capture()
+    }
+
+    pub fn hotkeys_resume(&self) -> bool {
+        crate::hotkey::resume_keys_after_capture()
+    }
+
+    pub fn restart_app(mut self: Pin<&mut Self>) {
+        use std::os::windows::process::CommandExt;
+
+        let exe = std::env::current_exe().unwrap_or_default();
+        let pid = std::process::id();
+        let spawn = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &format!(
+                    "Wait-Process -Id {pid} -ErrorAction SilentlyContinue; \
+                     Start-Process -FilePath '{}'",
+                    exe.display()
+                ),
+            ])
+            // CREATE_NO_WINDOW：替手是一枚控制台程序，不加这枚旗它会在桌面上闪一扇黑窗。
+            .creation_flags(0x0800_0000)
+            .spawn();
+        match spawn {
+            Ok(_) => crate::hotkey::note(format!(
+                "重启：新实例已托孤（等 {pid} 退场后拉起 {}）",
+                exe.display()
+            )),
+            Err(e) => crate::hotkey::note(format!("重启：托孤失败（{e}），本进程照常退场")),
+        }
+        // 退场路与托盘「退出」同一条（[`hotkey::run`] 的 `Work::Quit` 那一臂）：遮罩先收、
+        // 临时文件按同一只手扫、`quit_after(0)` 把退场交给 Qt 事件环。
+        self.as_mut().end_mask();
+        let (deleted, kept) = crate::state::with(|s| s.sweep_clip_files());
+        crate::hotkey::note(format!(
+            "重启前扫临时文件：删 {deleted} 枚、留 {} 枚",
+            kept.len()
+        ));
+        crate::state::quit_after(0);
     }
 
     pub fn settings_toggle(&self, which: i32, index: i32) -> QString {

@@ -44,6 +44,11 @@ void pinInstallMessageCapture();
 /// Everything captured so far, newest last, at most 64 lines.
 QString pinMessages();
 
+/// P219（阶段 2）：系统里装着的每一族字体，`\u{1D}` 连着。字体下拉的候选出自
+/// `QFontDatabase` —— 它是 C++ 一侧的东西，Rust 端没有等价物可问。字体族名里
+/// 实际不会出现这一个控制字符，桥那一侧 `splitLine` 用的就是同一枚分隔符。
+QString pinFontFamilies();
+
 /// The rendered PNG of one pin, keyed by id. Replaces any previous frame.
 void pinStoreFrame(std::int64_t id, const QByteArray &png);
 /// A pin left the screen: drop its pixels rather than leak them.

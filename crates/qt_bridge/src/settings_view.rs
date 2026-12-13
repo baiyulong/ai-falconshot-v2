@@ -1475,22 +1475,40 @@ pub fn row_text(which: usize, index: usize) -> Option<String> {
 
 /// 一行要的是哪一只手。`Switch` 与 `Field` 是 §5.20.1 那一页上两种**不同形状**的格子，而
 /// 哪一种形状归哪一枚键，判的是档里存着的类型（[`Config::get_bool`]），不是页上那串文本。
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Kind {
     /// 一枚开关，此刻在这一头。
     Switch(bool),
-    /// 一格文本框：这一行没有可翻的一头。
+    /// 一格文本框：这一行没有可翻的一头，值也不是闭集、不是数、不是键位。
     Field,
+    /// 闭集枚举：候选出自 [`falcon_core::config::value_options`]（闸与候选同源，#281），
+    /// 页上画下拉。token 里带着候选串：`enum:png|jpg`。
+    Enum(Vec<String>),
+    /// 档里存的是一枚**数**（整数或浮点）：页上画步进。
+    Number,
+    /// 快捷键组合（`hotkey.actions.*` 那一族）：页上画按键捕获。
+    Hotkey,
+    /// 字体族名（`*font_family` 那三枚）：页上画字体下拉，候选出自 `QFontDatabase`。
+    Font,
+    /// 目录（`output.save_dir` / `advanced.data_dir`）：页上画文本框 + 浏览。
+    Path,
 }
 
 impl Kind {
-    /// 交给界面的那一段：`on` / `off` / `field`。窗只是把它和 `page_line` 那同一行的第 i 枚
-    /// 并排画出来，**不在这里猜** —— 于是「这一行是开关」这件事在进程里只有一处判断。
-    pub fn token(&self) -> &'static str {
+    /// 交给界面的那一段：`on` / `off` / `field` / `enum:候选|候选` / `number` / `hotkey` /
+    /// `font` / `path`。窗只是把它和 `page_line` 那同一行的第 i 枚并排画出来，**不在这里
+    /// 猜** —— 于是「这一行是开关、是数、是键位」这件事在进程里只有一处判断。段内分隔用
+    /// `|`（与计划串同一枚），与 [`RECORD`] 不同源不冲突；量具报回的行不含手型串。
+    pub fn token(&self) -> String {
         match self {
-            Kind::Switch(true) => "on",
-            Kind::Switch(false) => "off",
-            Kind::Field => "field",
+            Kind::Switch(true) => "on".to_string(),
+            Kind::Switch(false) => "off".to_string(),
+            Kind::Field => "field".to_string(),
+            Kind::Enum(opts) => format!("enum:{}", opts.join("|")),
+            Kind::Number => "number".to_string(),
+            Kind::Hotkey => "hotkey".to_string(),
+            Kind::Font => "font".to_string(),
+            Kind::Path => "path".to_string(),
         }
     }
 
@@ -1502,9 +1520,27 @@ impl Kind {
 /// 任意一份 config 里那一枚键要哪一只手。独立出来是因为这一枚判断的分岔本体必须有单测能对着
 /// 一份内存里的档问，而 [`crate::settings`] 那一格只有活的那一份。
 pub fn kind_of(cfg: &Config, key: &str) -> Kind {
-    match cfg.get_bool(key) {
-        Some(v) => Kind::Switch(v),
-        None => Kind::Field,
+    if let Some(v) = cfg.get_bool(key) {
+        return Kind::Switch(v);
+    }
+    // 闭集先于自由文本：候选出自 core 的闸，同一份名单（#281）。
+    if let Some(opts) = Config::value_options(key) {
+        return Kind::Enum(opts);
+    }
+    // 具名的那几族各有各的形状。键名前缀不是「第二份类型判断」—— 它们就是档里那一族的
+    // 全部成员（三枚 font_family、两枚目录、`hotkey.actions.*` 整族），与 [`Config::flat`]
+    // 里的键一一在案。
+    match key {
+        "appearance.ui_font_family" | "annotation.font_family" | "card.font_family" => Kind::Font,
+        "output.save_dir" | "advanced.data_dir" => Kind::Path,
+        k if k.starts_with("hotkey.actions.") => Kind::Hotkey,
+        _ => {
+            if cfg.is_numeric(key) {
+                Kind::Number
+            } else {
+                Kind::Field
+            }
+        }
     }
 }
 
@@ -1516,7 +1552,10 @@ pub fn kind_of(cfg: &Config, key: &str) -> Kind {
 pub fn flip_to(cfg: &Config, key: &str) -> Option<&'static str> {
     match kind_of(cfg, key) {
         Kind::Switch(v) => Some(if v { "false" } else { "true" }),
-        Kind::Field => None,
+        // P219 起非开关的手型都无一头可翻：下拉/步进/捕获改的是值，不是翻头。
+        Kind::Field | Kind::Enum(_) | Kind::Number | Kind::Hotkey | Kind::Font | Kind::Path => {
+            None
+        }
     }
 }
 
@@ -1539,7 +1578,7 @@ pub fn kinds_line(which: usize) -> String {
     rows_of(&cfg, which)
         .iter()
         .map(|r| kind_of(&cfg, &r.key).token())
-        .collect::<Vec<&str>>()
+        .collect::<Vec<String>>()
         .join(RECORD)
 }
 
@@ -5943,13 +5982,14 @@ mod tests {
     }
 
     /// §5.3.7 第一步那句「用户在截图设置…选择单位」自此在页上有一行：`capture.size_unit`
-    /// 是「截图」那一类里的一行、画成一格文本框（它存的是一枚枚举，不是 bool）、不挂「需重启」
+    /// 是「截图」那一类里的一行、画成一格下拉（它存的是一枚闭集枚举，不是 bool；P219 阶段 2
+    /// 起候选与闸出自同一张名单）、不挂「需重启」
     /// —— 读它的那一手是 `MaskState::open()`，每按一次热键现取一次快照，所以页上改完、
     /// 下一场截图就按新的来。
     ///
     /// **P164 没有为这一格新画一件控件**：页是 [`Config::flat()`] 生成的，落一枚持久键就是
     /// 落一行；`SettingsWindow.qml` 一字未改。这一格钉的正是那句话的对面 —— 行真在那一页上、
-    /// 手型真是文本框、出厂亮的是 `px`，以及名单外的拼法当场被拦且拦下的那句点名这一枚键，
+    /// 手型真是枚举下拉、出厂亮的是 `px`，以及名单外的拼法当场被拦且拦下的那句点名这一枚键，
     /// 而不是让整份档在 `from_document` 那里抱怨一句 "unknown variant"（§5.20.2 反面那一臂）。
     #[test]
     fn the_size_unit_is_a_row_the_capture_page_can_refuse() {
@@ -5970,10 +6010,10 @@ mod tests {
         assert!(!row.restart, "{key} 被标成需重启：下一场截图本就现读档");
         assert_eq!(
             kind_of(&cfg, key),
-            Kind::Field,
-            "{key} 在页上画不出一格文本框：它存的是一枚枚举，不是开关"
+            Kind::Enum(vec!["px".to_string(), "dip".to_string()]),
+            "{key} 在页上画不出一格下拉：候选与闸同一张名单（Unit::ALL 的序）"
         );
-        assert_eq!(flip_to(&cfg, key), None, "文本框没有可翻的一头");
+        assert_eq!(flip_to(&cfg, key), None, "下拉没有可翻的一头");
 
         let mut cfg = Config::default();
         let dip = write_into(&mut cfg, key, "dip");
@@ -6045,7 +6085,10 @@ mod tests {
         ];
         let mut total = 0usize;
         for (name, src) in files {
-            let dialogs = src.matches("FileDialog {").count();
+            // P219（阶段 2）起设置页多一枚 `FolderDialog`（目录那一档的「浏览」）—— 它与
+            // FileDialog 同一条规矩：visible 绑到桥上那两声，层数才平得了。
+            let dialogs =
+                src.matches("FileDialog {").count() + src.matches("FolderDialog {").count();
             let bound = src
                 .lines()
                 .map(str::trim)
@@ -6057,14 +6100,14 @@ mod tests {
                 .count();
             assert_eq!(
                 dialogs, bound,
-                "{name} 里 {dialogs} 枚 FileDialog 而绑了 {bound} 枚"
+                "{name} 里 {dialogs} 枚 FileDialog/FolderDialog 而绑了 {bound} 枚"
             );
             total += dialogs;
         }
         assert_eq!(
-            total, 6,
-            "P184 数到六枚：设置页配置导出/导入各一、调色板导出/导入各一、贴图 saveAs 一、\
-             标注栏一。对不上就先看这一格"
+            total, 7,
+            "P184 数到六枚、P219 加目录浏览一枚：设置页配置导出/导入各一、调色板导出/导入各一、\
+             目录浏览一、贴图 saveAs 一、标注栏一。对不上就先看这一格"
         );
     }
 
@@ -7126,8 +7169,9 @@ mod tests {
     /// 「把一枚文本键写成 `false`」—— 而那一步在语法闸上是**过得去**的（`coerce` 对文本键就是把
     /// 串存下来，见 `core::config` 那一枚同名单测），所以拦不住就得在这一层拦。
     ///
-    /// 数、枚举串、内联表里那一枚文本、不在册的键，四样一律 [`Kind::Field`]；真 bool 两头的
-    /// 反面互为对方。这一枚全在内存的一份档上问，不落盘、不开窗。
+    /// P219（阶段 2）起非 bool 的行不再一律 [`Kind::Field`]：闭集是 [`Kind::Enum`]、数是
+    /// [`Kind::Number`]、字体是 [`Kind::Font`] —— 但它们**没有一枚是开关**，这一枚钉的就是
+    /// 那件事；真 bool 两头的反面互为对方。全在内存的一份档上问，不落盘、不开窗。
     #[test]
     fn a_switch_is_a_stored_bool_not_the_word_true() {
         let mut cfg = Config::default();
@@ -7137,16 +7181,23 @@ mod tests {
             Some("true"),
             "页上那一格写着 true —— 猜文本的那一手在这里就会画出一枚开关"
         );
-        assert_eq!(kind_of(&cfg, "annotation.font_family"), Kind::Field);
+        // 字体族名那三枚如今各画自己的下拉，但「写着 true 也不是开关」这一句原样成立。
+        assert_eq!(kind_of(&cfg, "annotation.font_family"), Kind::Font);
         assert_eq!(flip_to(&cfg, "annotation.font_family"), None);
-        for key in [
-            "history.max_items",
-            "pin.alpha_bg",
-            "hot_corner.corners.top_left",
-            "appearance.theme",
-            "nope.nope",
+        for (key, want) in [
+            ("history.max_items", "number"),
+            ("pin.alpha_bg", "enum"),
+            ("hot_corner.corners.top_left", "enum"),
+            ("appearance.theme", "enum"),
+            ("nope.nope", "field"),
         ] {
-            assert_eq!(kind_of(&cfg, key), Kind::Field, "{key} 不是一枚开关");
+            // 比的是手型的**头**：枚举的 token 里带着候选串（`enum:png|jpg`）。
+            let head = kind_of(&cfg, key).token();
+            assert_eq!(
+                head.split(':').next().unwrap_or(""),
+                want,
+                "{key} 不是一枚开关"
+            );
             assert_eq!(flip_to(&cfg, key), None, "{key} 没有可翻的一头");
         }
 
@@ -7245,7 +7296,18 @@ mod tests {
                     );
                 } else {
                     fields += 1;
-                    assert_eq!(kinds[i], "field");
+                    // P219 起非开关的手型不止 `field`：闭集、数、键位、字体、目录各自带自己的
+                    // 形状，上面那行已经对过 token 与 kind 同源，这里只拦「陌生的头」。
+                    let head = kinds[i].split(':').next().unwrap_or("").to_string();
+                    assert!(
+                        matches!(
+                            head.as_str(),
+                            "field" | "enum" | "number" | "hotkey" | "font" | "path"
+                        ),
+                        "{} 是一枚陌生的手型 {:?}",
+                        r.key,
+                        kinds[i]
+                    );
                 }
             }
         }

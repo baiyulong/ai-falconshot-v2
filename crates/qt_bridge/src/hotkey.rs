@@ -582,6 +582,19 @@ fn held<R>(cell: &Mutex<R>) -> MutexGuard<'_, R> {
     cell.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// P219（阶段 2）：设置窗的快捷键捕获借走键盘的**前半手** —— 全局键全数注销。为什么必须借：
+/// 已注册的组合在系统层就被 `RegisterHotKey` 截走，`WM_HOTKEY` 落进泵线程，焦点窗（设置窗）
+/// 一个键也看不见，捕获永远空手。泵没起来（量具档）交回 `false`，捕获框照样能用，只是已注册
+/// 的那几枚组合仍在系统手里。
+pub fn suspend_keys_for_capture() -> bool {
+    held(&PUMP).as_mut().map(|p| p.suspend()).unwrap_or(false)
+}
+
+/// 后半手：捕获结束（落定、取消、焦点丢了）把键按注册时的形状原样还回来。
+pub fn resume_keys_after_capture() -> bool {
+    held(&PUMP).as_mut().map(|p| p.resume()).unwrap_or(false)
+}
+
 /// One line of the chain. Kept short: it is read as evidence, and the sentence is
 /// what says which link of the chain it came from.
 ///
